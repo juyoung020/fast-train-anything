@@ -6,6 +6,27 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-13
+
+### Added
+- `harness/tool_registry.yaml`: `tfa`·`fta-prof` 도구 전부의 단일 목록(tier core/on_demand/cli_only, roles, "Use when" 한 줄, upstream_trigger). MCP 도구 목록과 설명은 여기서 생성.
+- `tfa mcp --role planner|spec`: 역할마다 core 도구 10개 이하만 노출(기본 planner).
+- MCP 도구 `tfa_judge`, `tfa_calib`, `tfa_spec_check`, `tfa_contract_request`, `tfa_glossary_check`, `tfa_native_resources`.
+- 도구 사용 기록 `.tfa/tool_usage.jsonl`(MCP 호출·CLI 실행마다), `tfa eval report` 가 도구별 합산(`tool_ledger.json`).
+- 판정·검증 결과의 `next:` 안내: judge 진단 → `fta-prof run --mode deep`·`fta-prof check`, verify 실패 → `tfa bisect`.
+- `tfa kbench <kernel>`, `tfa verify --determinism`, `tfa native graph-check`, `tfa native mem-audit`.
+- `fta-prof check --tool synccheck`·`--tool nan`(NaN/Inf 를 처음 쓴 커널·버퍼·위치), racecheck 가 전역 메모리 경쟁도 잡음, `fta-prof disasm`(뜨거운 명령을 SASS 와 정체 원인으로).
+- 스펙: CR-25 열린 질문(하네스가 강제), CR-26 용어 검사 범위, CR-27 비싼 실행 전 사전 점검, CR-28 남은 도구. 용어집 핵심 철학 15~17, 용어 Open question·Candidate design.
+- `tfa selftest`: 계약서·의존 lint·판정 안내·도구 목록에 틀린 것을 심어 잡는지 확인.
+
+### Changed
+- `tfa go` 는 네이티브 재구축 흐름 하나(`tfa_go` 가 MCP 진입점), `tfa report` 는 네이티브 보고서.
+
+### Removed
+- `fta-prof static`(→ `fta-prof disasm`), `fta-prof` MCP 도구 otlp·launch·attach·daemon·trigger·symbolize·findings·report·flame(CLI 전용으로), 쓰이지 않던 함수 `native_rec::call_of`.
+- 함수 단위 패치 흐름과 그 명령·MCP 도구: `tfa profile`, `plan`, `query`(→ `tfa onto search`), `init`, `tolerance`, `record`, `diff`, `gate`, `bench`, `compare`, `check`, `enable`, `disable`, `shadow`, `fuzz`, `status`, `map`, `port`, `rules`, `log`, `go <unit>`, `report`(단위 보고), `tfa go --flow`·`tfa report --native` 옵션, MCP `tfa_go_native`, `tfa_card_build`·`tfa_card_coverage`·`tfa_selftest`·`tfa_eval`(CLI 전용), 프롬프트 `port_kernel`.
+- 파일: `harness/src/unit.rs`, `harness/src/benchx.rs`, `harness/shim/tfa_shim.py`, `action.yml`(GitHub Action `tfa check`).
+
 ## [0.5.0] - 2026-12-13
 
 ### Added
@@ -136,7 +157,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/juyoung020/fast-train-anything/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.3.0...v0.4.0

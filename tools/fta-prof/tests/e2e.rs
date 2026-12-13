@@ -54,7 +54,8 @@ fn mcp_initialize_and_list() {
     c.stdin.take().unwrap().write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n").unwrap();
     let o = c.wait_with_output().unwrap();
     let s = String::from_utf8_lossy(&o.stdout);
-    for t in ["fta_prof_run", "fta_prof_static", "fta_prof_report", "fta_prof_diff", "fta_prof_findings", "fta_prof_attach", "fta_prof_result", "fta_prof_flame", "fta_prof_roofline", "fta_prof_daemon", "fta_prof_trigger"] { assert!(s.contains(t), "{t}"); }
+    for t in ["fta_prof_run", "fta_prof_diff", "fta_prof_whatif", "fta_prof_roofline", "fta_prof_query", "fta_prof_check", "fta_prof_disasm", "fta_prof_result"] { assert!(s.contains(t), "{t}"); }
+    for t in ["fta_prof_static", "fta_prof_report", "fta_prof_findings", "fta_prof_attach", "fta_prof_flame", "fta_prof_daemon", "fta_prof_trigger", "fta_prof_otlp", "fta_prof_symbolize", "fta_prof_launch"] { assert!(!s.contains(&format!("\"{t}\"")), "{t}"); }
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use crate::native_cli::{BaselineArgs, Env};
 use crate::result_types::{save, Speed};
 use crate::spec_types::Spec;
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::{shell_split, which, Res};
 use serde_json::{json, Value as J};
 use std::path::{Path, PathBuf};

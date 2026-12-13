@@ -2,7 +2,7 @@ use crate::contract_types::{Contract, Dim, Lifetime, Step};
 use crate::native_cli::{paths, ContractCheckArgs, Env};
 use crate::placement_types::Vocab;
 use crate::spec_types::Spec;
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::Res;
 use serde::Serialize;
 use serde_json::json;
@@ -276,7 +276,7 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
         }
         for id in &f.technique_ids {
             if !techniques.contains(id) {
-                out.push(p("technique", format!("flag={} technique={id} is not in the ontology", f.name), "use an id from ontology/index.json (tfa query)"));
+                out.push(p("technique", format!("flag={} technique={id} is not in the ontology", f.name), "use an id from ontology/index.json (tfa onto search)"));
             }
         }
     }

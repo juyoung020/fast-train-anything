@@ -1,7 +1,7 @@
 use crate::native_cli::{paths, Env, NativeReportArgs};
 use crate::result_types::{load, SolReport, Speed, TrainEq};
 use crate::status_types::Status;
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::Res;
 use serde_json::{json, Value as J};
 

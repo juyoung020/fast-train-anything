@@ -95,6 +95,14 @@ fn deep_mode_fills_counters_for_top_kernels() {
             assert!(hot.iter().any(|x| !x["evidence"].as_str().unwrap().contains("`?`")), "no SASS text: {hot:?}");
             assert!(hot.iter().any(|x| x["evidence"].as_str().unwrap().contains("executed")), "no SASS metrics on hot PCs: {hot:?}");
             for h in hot.iter().take(4) { eprintln!("hot {} | {}", h["where_"], h["evidence"]); }
+            let o = Command::new(env!("CARGO_BIN_EXE_fta-prof")).args(["--json", "disasm"]).arg(&exe).arg("--from").arg(&out).output().unwrap();
+            let d: serde_json::Value = serde_json::from_str(String::from_utf8_lossy(&o.stdout).trim()).unwrap_or_else(|_| panic!("disasm: {}", String::from_utf8_lossy(&o.stderr)));
+            let mapped: Vec<_> = d["kernels"].as_array().unwrap().iter().flat_map(|k| k["hot"].as_array().unwrap().iter().map(move |h| (k["kernel"].clone(), h.clone()))).collect();
+            assert!(!mapped.is_empty(), "disasm mapped no hot PC: {d}");
+            assert!(mapped.iter().all(|(_, h)| h["sass"].as_str().is_some_and(|s| !s.is_empty())), "{d}");
+            let sp = d["kernels"].as_array().unwrap().iter().find(|k| k["kernel"].as_str().unwrap().starts_with("spill(")).expect("spill kernel in disasm");
+            assert!(sp["counts"]["local"].as_u64().unwrap() > 0, "{sp}");
+            for (k, h) in mapped.iter().take(6) { eprintln!("disasm {} {} {} | {}", k, h["pc_offset"], h["sass"], h["why"]); }
             }
     let _ = std::fs::remove_dir_all(out);
 }

@@ -7,6 +7,37 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub type Res<T = ()> = std::result::Result<T, String>;
 
+pub struct Outcome {
+    pub verdict: String,
+    pub data: J,
+    pub text: String,
+}
+
+impl Outcome {
+    pub fn new(verdict: &str, mut data: J, text: String) -> Outcome {
+        if let Some(o) = data.as_object_mut() {
+            o.entry("verdict").or_insert(json!(verdict));
+        }
+        Outcome { verdict: verdict.into(), data, text }
+    }
+    pub fn info(data: J, text: String) -> Outcome {
+        Outcome::new("info", data, text)
+    }
+    pub fn fail(msg: &str, fix: &str) -> Outcome {
+        Outcome::new("fail", json!({"error": msg, "fix": fix}), format!("FAIL {msg}\n  fix: {fix}"))
+    }
+}
+
+pub fn kill_tree(pid: u32) {
+    #[cfg(windows)]
+    let _ = Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    #[cfg(not(windows))]
+    {
+        let _ = Command::new("pkill").args(["-KILL", "-P", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = Command::new("kill").args(["-KILL", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
+}
+
 pub fn err<T>(s: impl Into<String>) -> Res<T> {
     Err(s.into())
 }

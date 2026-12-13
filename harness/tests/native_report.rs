@@ -25,7 +25,7 @@ fn setup(d: &Path, end_us: f64, stop: &str) {
     put(d, paths::SOL, json!({"min_step_s": 6.4e-5, "max_env_steps_per_s": 1.0e6,
         "kernels": [{"kernel": "sim_step", "min_time_us": 20.0}, {"kernel": "mlp", "min_time_us": 12.0}]}));
 }
-fn report(d: &Path) -> (tfa::unit::Outcome, String) {
+fn report(d: &Path) -> (tfa::util::Outcome, String) {
     let env = Env { project: d.to_path_buf(), root: None, json: false };
     let o = tfa::native_report::run(&env, &NativeReportArgs { out: PathBuf::from(paths::REPORT_MD) }).unwrap();
     let md = std::fs::read_to_string(d.join(paths::REPORT_MD)).unwrap();

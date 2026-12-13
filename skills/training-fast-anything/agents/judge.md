@@ -15,4 +15,4 @@ Decide, from measurements and the harness alone, whether the build is done and w
 - Not done while SPEC.md holds an open change request or `tfa spec check` fails; after the end measurement the spec-keeper prunes and updates SPEC.md.
 
 ## Done
-`native/status.json` all pass, no audit item left that a repair can act on, lint clean, and `tfa report --native` written (start speed, end speed, lower bounds, verify).
+`native/status.json` all pass, no audit item left that a repair can act on, lint clean, and `tfa report` written (start speed, end speed, lower bounds, verify).

@@ -6,7 +6,7 @@ use crate::placement_types::{load_placement, Place, Vocab};
 use crate::result_types::SolReport;
 use crate::spec_types::Spec;
 use crate::status_types::{CaseStatus, ModuleStatus, Status, WRITER};
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::Res;
 use serde_json::json;
 use std::collections::BTreeMap;

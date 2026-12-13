@@ -280,6 +280,7 @@ pub fn cuh(c: &Contract, placed: &[Placed], arena: u64) -> Res<String> {
     s += "#ifndef FTA_EXPORT\n#define FTA_EXPORT extern \"C\"\n#endif\n#ifndef FTA_HD\n#define FTA_HD __host__ __device__ __forceinline__\n#endif\n";
     s += "#ifndef FTA_LAUNCH_RETURN\n#define FTA_LAUNCH_RETURN() return (int)cudaGetLastError()\n#endif\n";
     s += "static FTA_HD long long fta_gen_cdiv(long long a, long long b) { return (a + b - 1) / b; }\n";
+    s += "#include <stdlib.h>\nstatic inline int fta_gen_block(int b, bool fixed) { static int alt = -1; if (alt < 0) { const char* e = getenv(\"FTA_BLOCK_ALT\"); alt = (e && e[0] == '1') ? 1 : 0; } return (alt && !fixed && b >= 64) ? b / 2 : b; }\n";
     s += "#ifndef FTA_HAVE_STEP_CTL\n#define FTA_HAVE_STEP_CTL\n#if !__has_include(\"common.cuh\")\nstruct FtaStepCtl { unsigned long long step; unsigned int nonfinite; unsigned int skipped; };\n#endif\n#endif\n\n";
     s += "// ---- dims\n";
     for (k, d) in &c.dims {
@@ -736,7 +737,7 @@ pub fn slot_file(c: &Contract, k: &Kernel, placed: &[Placed], ctx: &Ctx) -> Res<
     s += "    // SLOT BODY: empty - fill it.\n}\n\n";
     let block = k.launch.block.unwrap_or(256);
     writeln!(s, "FTA_EXPORT int fta_launch_{n}(const {a}* a, cudaStream_t stream) {{").unwrap();
-    writeln!(s, "    const long long n = FTA_{}_OVER;\n    const int block = {block};", upper(&k.name)).unwrap();
+    writeln!(s, "    const long long n = FTA_{}_OVER;\n    const int block = fta_gen_block({block}, {});", upper(&k.name), k.launch.block.is_some()).unwrap();
     writeln!(s, "    {n}_kernel<<<(unsigned)fta_gen_cdiv(n, block), block, 0, stream>>>(\n        {});", call.join(", ")).unwrap();
     s += "    FTA_LAUNCH_RETURN();\n}\n";
     Ok(s)

@@ -1,5 +1,5 @@
 use crate::native_cli::{paths, Env, NativeResourcesArgs};
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::Res;
 use regex::Regex;
 use serde::{Deserialize, Serialize};

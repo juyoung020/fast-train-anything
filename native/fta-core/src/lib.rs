@@ -20,4 +20,5 @@ pub mod optim;
 pub mod io;
 pub mod replay;
 pub mod runner;
+pub mod probe;
 pub mod verify_harness;

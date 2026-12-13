@@ -13,7 +13,7 @@ description: Make any training run (RL, simulation-based learning) dramatically 
 
 ## Done
 - `native/status.json` shows every L1–L3 case `pass: true` (only `tfa verify` writes it), and
-- `tfa report --native` wrote `.tfa/REPORT.md` — a few lines: start speed, end speed, the two lower bounds, verify pass. A slowdown is written as a slowdown.
+- `tfa report` wrote `.tfa/REPORT.md` — a few lines: start speed, end speed, the two lower bounds, verify pass. A slowdown is written as a slowdown.
 
 L4 (training-outcome equivalence) runs in the background and joins the report when it finishes.
 
@@ -39,17 +39,18 @@ L4 (training-outcome equivalence) runs in the background and joins the report wh
 | 5 | fill once, in parallel | one worker per module; writes the design once — no builds, tests, verify or timing; spec gaps via `tfa spec ask`; cannot follow the contract → `tfa contract request` (never a silent deviation) | workers — `agents/worker.md` |
 | 6 | end check (machine only, once) | merge, `cargo build --release` (on errors: one compile-fix pass with the first error lines), `tfa verify`, one `fta-prof` end measurement, per-kernel predicted vs measured recalibrates the cost model | harness |
 | 7 | report | pass/fail and a few numbers; per-kernel predicted vs measured and the bottleneck replace SPEC.md `## Measurements`; not done while a change request is open | harness, then spec-keeper |
-| 8 | repair (opt-in only) | `tfa go --flow native --max-repairs N` for verify failures, `--speed-repairs N` for the speed gap (`tfa card audit` checks repairs) | repair — `agents/repair.md`; judge — `agents/judge.md` picks the next item |
+| 8 | repair (opt-in only) | `tfa go --max-repairs N` for verify failures, `--speed-repairs N` for the speed gap (`tfa card audit` checks repairs) | repair — `agents/repair.md`; judge — `agents/judge.md` picks the next item |
 | 9 | L4 | `tfa train-eq` (background) | you |
-| 10 | report | `tfa report --native` | you |
+| 10 | report | `tfa report` | you |
 
-`tfa go --flow native --project <dir>` runs the whole table. Launch each role as its own agent with `FTA_ROLE`, `FTA_MODULE` set (`interfaces.md` §8) and its brief as the prompt.
+`tfa go --project <dir>` runs the whole table. Launch each role as its own agent with `FTA_ROLE`, `FTA_MODULE` set (`interfaces.md` §8) and its brief as the prompt.
 
 ## Where things are
-- Techniques: most live inside the fta-core parts (`native/fta-core/parts/*.yaml` lists what each embeds) and the generated skeleton; slot-specific choices (integrator, contact handling, …) are a menu at the top of each slot file. Placement of every ontology technique: `ontology/cards/placement/*.yaml` (`tfa card coverage --placement`). Evidence: `tfa plan`, `tfa explain <id>`; module cards: `tfa card <module>`.
+- Techniques: most live inside the fta-core parts (`native/fta-core/parts/*.yaml` lists what each embeds) and the generated skeleton; slot-specific choices (integrator, contact handling, …) are a menu at the top of each slot file. Placement of every ontology technique: `ontology/cards/placement/*.yaml` (`tfa card coverage --placement`). Evidence: `tfa onto search "<bottleneck or idea>"`, `tfa explain <id>`; module cards: `tfa card <module>`.
 - Measurement: `fta-prof` (`tools/`), 60 s budget, stops at steady state.
 - Formats: `spec.md`, `contract.md`, `verify.md`, `interfaces.md`, `GLOSSARY.md`. Commands and files: `workflow.md`.
-- Failures print the next action: failing buffer/step/env, owning file, reproduce command, hint. Details in `.tfa/*.json`.
+- Failures print the next action: failing buffer/step/env, owning file, reproduce command, hint, and `next:` pointers (verify fail → `tfa bisect`; judge Diagnose → `fta-prof run --mode deep`, `fta-prof check`). Details in `.tfa/*.json`.
+- Tools: `harness/tool_registry.yaml` lists every `tfa` and `fta-prof` tool with its tier (core, on demand, CLI only), roles and a "Use when" line; `tfa mcp --role planner|spec` lists at most 10 core tools per role. Every call appends `.tfa/tool_usage.jsonl`; `tfa eval report` rolls it up per tool.
 - Hooks hold the hard invariants: reference, truth, tolerances, `status.json`, generated files and `fta-core` are not hand-edited (change the contract and regenerate); workers do not read the reference; no turn of a worker or repair ends with comments in code; workers are never made to build or test — only a repair's turn ends when its build and L1 pass.
 - Existing native project that cannot be recorded: the program stays the frozen reference; `tfa baseline --entry "<cmd>" --external-oracle "<its own check>"` registers its check as the truth source (run with `FTA_NATIVE_RUN=native/run` at report time). No in-place patch mode.
 - Domain notes (example contract shape, pitfalls): `domains/rl-env.md`, `domains/sim.md`.

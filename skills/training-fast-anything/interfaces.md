@@ -42,11 +42,14 @@ Lane entry point: `pub fn run(env: &Env, a: &<X>Args) -> Res<Outcome>` in your f
 | `tfa verify [--module m --case c[#env] --fast --heldout --stage --replay m,.. --run bin]` | `VerifyArgs` | F1 | `.tfa/verify.json`, **sole writer** of `native/status.json` |
 | `tfa bisect [--flags all\|list \| --modules all\|list]` | `BisectArgs` | F2 | `.tfa/bisect.json` |
 | `tfa train-eq` | `TrainEqArgs` | F3 | `.tfa/train_eq.json` |
-| `tfa report --native` | `NativeReportArgs` | G1 | `.tfa/REPORT.md`, `.tfa/report.json` |
-| `tfa go --flow native` | `GoNativeArgs` | H1 | `.tfa/flow.json` |
-| `tfa eval run\|report` | `EvalArgs` | H3 | `evals/results/<date>/` |
+| `tfa report` | `NativeReportArgs` | G1 | `.tfa/REPORT.md`, `.tfa/report.json` |
+| `tfa go` | `GoNativeArgs` | H1 | `.tfa/flow.json` |
+| `tfa eval run\|report` | `EvalArgs` | H3 | `evals/results/<date>/`, `tool_ledger.json` |
+| `tfa judge [--gap --dry-run]` | `JudgeArgs` | — | `.tfa/judge.json` (with `next:`), appends `.tfa/candidates.jsonl` |
+| `tfa calib show [--gpu]` | — | — | stdout |
+| `tfa mcp [--role planner\|spec]` | — | — | stdio MCP server; core tools of the role from `harness/tool_registry.yaml` |
 
-MCP names: `tfa_baseline tfa_sol tfa_spec_ask tfa_contract_check tfa_native_new tfa_native_lint tfa_card_coverage(placement) tfa_card_audit tfa_verify tfa_bisect tfa_train_eq tfa_report(native) tfa_go_native tfa_eval`.
+MCP tools: generated from `harness/tool_registry.yaml` (tier core, per role).
 
 ## 3. Naming
 

@@ -29,6 +29,8 @@ const CB_FREE_ASYNC: u32 = 16;
 const CB_VIRT_RESERVE: u32 = 26;
 const CB_VIRT_RELEASE: u32 = 27;
 const CB_LAUNCH_BEGIN: u32 = 1;
+const CB_LAUNCH_END: u32 = 3;
+const INSTR_BLOCK_EXIT: u32 = 2;
 const CB_MEMCPY_STARTING: u32 = 1;
 const CB_MEMSET_STARTING: u32 = 1;
 const DRV_LAUNCH: u32 = 307;
@@ -75,7 +77,7 @@ struct MemsetData { ctx: P, stream: P, h_stream: P, address: u64, width: u64, he
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-struct DevAlloc { start: u64, end: u64, shadow: u64 }
+struct DevAlloc { start: u64, end: u64, shadow: u64, rshadow: u64 }
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct DevErr { kind: u32, flags: u32, pc: u64, addr: u64, size: u32, other: u32, b: [u32; 3], t: [u32; 3], valid: u32, pad: u32 }
@@ -89,9 +91,21 @@ struct View {
     errs: u64, err_count: u64, max_errs: u32, race_slots: u32,
     seen: u64, seen_mask: u32, race_words: u32,
     race_shadow: u64, race_epoch: u64, race_owner: u64, launch_seq: u32, pad: u32,
+    sync: u64, sync_slots: u32, pad2: u32, wr: u64,
 }
 
-pub const KIND_NAMES: [&str; 8] = ["?", "oob-global", "oob-shared", "uninit-read", "race-raw", "race-war", "race-waw", "misaligned"];
+pub const KIND_NAMES: [&str; 13] = ["?", "oob-global", "oob-shared", "uninit-read", "race-raw", "race-war", "race-waw", "misaligned", "sync-divergent", "sync-missed", "race-global-raw", "race-global-war", "race-global-waw"];
+const M_MEM: u32 = 1;
+const M_INIT: u32 = 2;
+const M_RACE: u32 = 4;
+const M_SYNC: u32 = 8;
+const M_NAN: u32 = 16;
+const SYNC_BYTES: u64 = 4192;
+const SYNC_SLOTS: u32 = 4096;
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Wr { nlo: u64, hi: u64, sizes: u32, pad: u32 }
+
 
 type CbFn = unsafe extern "system" fn(P, u32, u32, *const c_void);
 #[allow(non_snake_case)]
@@ -173,6 +187,10 @@ struct Cfg {
     max_errors: u32,
     init_budget: u64,
     race_budget: u64,
+    grace_budget: u64,
+    nan_dtype: Option<Dtype>,
+    nan_all: bool,
+    nan_budget: u64,
     arch: Option<String>,
     cache: PathBuf,
 }
@@ -183,7 +201,7 @@ impl Cfg {
         let num = |k: &str, d: f64| g(k).and_then(|s| s.parse::<f64>().ok()).unwrap_or(d);
         let mut mode = 0;
         for t in g("FTA_SAN_TOOL").unwrap_or_else(|| "memcheck".into()).split(',') {
-            mode |= match t.trim() { "memcheck" => 1, "initcheck" => 2, "racecheck" => 4, "all" => 7, x => return Err(format!("unknown tool {x}")) };
+            mode |= match t.trim() { "memcheck" => M_MEM, "initcheck" => M_INIT, "racecheck" => M_RACE, "synccheck" => M_SYNC, "nan" => M_NAN, "all" => M_MEM | M_INIT | M_RACE | M_SYNC, x => return Err(format!("unknown tool {x}")) };
         }
         let kernel = match g("FTA_SAN_KERNEL") { Some(r) => Some(regex::Regex::new(&r).map_err(|e| e.to_string())?), None => None };
         let cache = g("FTA_SAN_CACHE").map(PathBuf::from).unwrap_or_else(|| {
@@ -200,6 +218,10 @@ impl Cfg {
             max_errors: num("FTA_SAN_MAX_ERRORS", 4096.0).clamp(16.0, 1e6) as u32,
             init_budget: (num("FTA_SAN_INIT_MB", 4096.0) * 1048576.0) as u64,
             race_budget: (num("FTA_SAN_RACE_MB", 512.0) * 1048576.0) as u64,
+            grace_budget: (num("FTA_SAN_GRACE_MB", 2048.0) * 1048576.0) as u64,
+            nan_dtype: match g("FTA_SAN_NAN_DTYPE").as_deref() { None | Some("auto") => None, Some(d) => Some(Dtype::parse(d).ok_or(format!("unknown dtype {d}"))?) },
+            nan_all: g("FTA_SAN_NAN_SCAN").as_deref() == Some("all"),
+            nan_budget: (num("FTA_SAN_NAN_MB", 1024.0) * 1048576.0) as u64,
             arch: g("FTA_SAN_ARCH"),
             cache,
         })
@@ -207,7 +229,7 @@ impl Cfg {
 }
 
 #[derive(Clone)]
-struct AllocInfo { end: u64, shadow: u64, flags: u32, ctx: usize, kind: &'static str }
+struct AllocInfo { end: u64, shadow: u64, rshadow: u64, flags: u32, ctx: usize, kind: &'static str }
 
 struct Ctx {
     view_ring: u64,
@@ -217,6 +239,7 @@ struct Ctx {
     seen_mask: u32,
     race_shadow: u64, race_epoch: u64, race_owner: u64, race_slots_max: u32, race_bytes: u64,
     table: u64, table_n: u32, table_cap: u32, table_ver: u64,
+    sync: u64, wr: u64, wr_cap: u32,
 }
 const RING: u64 = 4096;
 const SEEN: u32 = 1 << 14;
@@ -224,7 +247,7 @@ const SEEN: u32 = 1 << 14;
 struct FuncInfo { name: String, module: usize, pc: u64, size: u64 }
 
 #[derive(Default)]
-struct Stats { checked: u64, skipped: u64, by_kernel: BTreeMap<String, u64>, init_untracked_bytes: u64, init_shadow_bytes: u64, race_capped_launches: u64, patched_modules: u64, patch_failures: Vec<String> }
+struct Stats { checked: u64, skipped: u64, by_kernel: BTreeMap<String, u64>, init_untracked_bytes: u64, init_shadow_bytes: u64, grace_shadow_bytes: u64, grace_untracked_bytes: u64, sync_unchecked_blocks: u64, nan_scanned_launches: u64, nan_scanned_bytes: u64, nan_skipped_bytes: u64, race_capped_launches: u64, patched_modules: u64, patch_failures: Vec<String> }
 
 struct State {
     api: Api,
@@ -246,7 +269,11 @@ struct State {
     errors: Vec<String>,
     t0: Instant,
     unreported: bool,
+    pending: Option<Pending>,
+    nan: Option<Value>,
 }
+
+struct Pending { ctx: usize, stream: P, kernel: String, nth: u64, seq: u64, table: Vec<(u64, u64, &'static str)> }
 unsafe impl Send for State {}
 
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
@@ -310,7 +337,7 @@ impl State {
             self.dset(race_epoch, 0, race_slots_max as usize * 1024 * 8, null);
             self.dset(race_owner, 0, race_slots_max as usize * 8, null);
         }
-        self.ctxs.insert(ctx as usize, Ctx { view_ring, errs_host: eh as *mut DevErr, err_count, seen, seen_mask: SEEN - 1, race_shadow, race_epoch, race_owner, race_slots_max, race_bytes, table: 0, table_n: 0, table_cap: 0, table_ver: u64::MAX });
+        self.ctxs.insert(ctx as usize, Ctx { view_ring, errs_host: eh as *mut DevErr, err_count, seen, seen_mask: SEEN - 1, race_shadow, race_epoch, race_owner, race_slots_max, race_bytes, table: 0, table_n: 0, table_cap: 0, table_ver: u64::MAX, sync: 0, wr: 0, wr_cap: 0 });
     }
 
     unsafe fn module_loaded(&mut self, d: &ModuleData) {
@@ -321,9 +348,11 @@ impl State {
             let r = (s.api.patch_instructions)(id, d.module, n.as_ptr());
             if r != 0 { ok = false; s.stats.patch_failures.push(format!("{name}: {r}")); }
         };
-        if self.cfg.mode & 3 != 0 { patch(self, INSTR_GLOBAL, "fta_global"); }
-        if self.cfg.mode & 4 != 0 { patch(self, INSTR_SHARED, "fta_shared"); }
-        if self.cfg.mode & 4 != 0 { patch(self, INSTR_BARRIER, "fta_barrier"); patch(self, INSTR_SYNCWARP, "fta_syncwarp"); }
+        let m = self.cfg.mode;
+        if m & (M_MEM | M_INIT | M_RACE | M_NAN) != 0 { patch(self, INSTR_GLOBAL, "fta_global"); }
+        if m & M_RACE != 0 { patch(self, INSTR_SHARED, "fta_shared"); patch(self, INSTR_SYNCWARP, "fta_syncwarp"); }
+        if m & (M_RACE | M_SYNC) != 0 { patch(self, INSTR_BARRIER, "fta_barrier"); }
+        if m & M_SYNC != 0 { patch(self, INSTR_BLOCK_EXIT, "fta_block_exit"); }
         let r = (self.api.patch_module)(d.module);
         if r != 0 { ok = false; self.stats.patch_failures.push(format!("sanitizerPatchModule: {r}")); }
         if ok { self.stats.patched_modules += 1; }
@@ -346,13 +375,24 @@ impl State {
                 }
             } else { self.stats.init_untracked_bytes += d.size; }
         }
+        let mut rshadow = 0u64;
+        if self.cfg.mode & M_RACE != 0 && !host && d.flags & (MEM_FLAG_HOST_MAPPED | MEM_FLAG_HOST_PINNED) == 0 {
+            let n = d.size.div_ceil(4) * 8;
+            if self.stats.grace_shadow_bytes + n <= self.cfg.grace_budget && self.ctxs.contains_key(&(d.ctx as usize)) {
+                unsafe {
+                    rshadow = self.dalloc(d.ctx, n as usize);
+                    if rshadow != 0 { self.dset(rshadow, 0, n as usize, d.h_stream); self.stats.grace_shadow_bytes += n; }
+                }
+            } else { self.stats.grace_untracked_bytes += d.size; }
+        }
         let kind = if host { "host" } else if d.flags & MEM_FLAG_MODULE != 0 { "module" } else if d.flags & MEM_FLAG_MANAGED != 0 { "managed" } else { "device" };
-        self.allocs.insert(d.address, AllocInfo { end: d.address + d.size, shadow, flags: d.flags, ctx: d.ctx as usize, kind });
+        self.allocs.insert(d.address, AllocInfo { end: d.address + d.size, shadow, rshadow, flags: d.flags, ctx: d.ctx as usize, kind });
         self.alloc_ver += 1;
     }
     fn mem_free(&mut self, addr: u64) {
         if let Some(a) = self.allocs.remove(&addr) {
             if a.shadow != 0 { self.retired.push((a.ctx, a.shadow)); self.stats.init_shadow_bytes -= a.end - addr; }
+            if a.rshadow != 0 { self.retired.push((a.ctx, a.rshadow)); self.stats.grace_shadow_bytes -= (a.end - addr).div_ceil(4) * 8; }
             self.alloc_ver += 1;
         }
     }
@@ -365,6 +405,7 @@ impl State {
     }
 
     unsafe fn launch(&mut self, d: &LaunchData) {
+        self.pending = None;
         let name = if d.function_name.is_null() { String::from("?") } else { CStr::from_ptr(d.function_name).to_string_lossy().into_owned() };
         let null = std::ptr::null_mut();
         let ctx_key = d.ctx as usize;
@@ -394,7 +435,7 @@ impl State {
         }
         let ver = self.alloc_ver;
         if self.ctxs[&ctx_key].table_ver != ver {
-            let rows: Vec<DevAlloc> = self.allocs.iter().map(|(s, a)| DevAlloc { start: *s, end: a.end, shadow: a.shadow }).collect();
+            let rows: Vec<DevAlloc> = self.allocs.iter().map(|(s, a)| DevAlloc { start: *s, end: a.end, shadow: a.shadow, rshadow: a.rshadow }).collect();
             let need = rows.len().max(1) as u32;
             let (old, cap) = { let c = &self.ctxs[&ctx_key]; (c.table, c.table_cap) };
             let (buf, cap) = if old != 0 && cap >= need { (old, cap) } else {
@@ -423,17 +464,89 @@ impl State {
             if (race_slots as u64) < blocks.min(4096) { self.stats.race_capped_launches += 1; }
         }
         self.launch_seq = self.launch_seq.wrapping_add(1);
+        let blocks = d.grid.iter().map(|&x| x.max(1) as u64).product::<u64>();
+        let (mut sync, mut sync_slots) = (0u64, 0u32);
+        if self.cfg.mode & M_SYNC != 0 {
+            if self.ctxs[&ctx_key].sync == 0 { let p = self.dalloc(d.ctx, (SYNC_SLOTS as u64 * SYNC_BYTES) as usize); self.ctxs.get_mut(&ctx_key).unwrap().sync = p; }
+            sync = self.ctxs[&ctx_key].sync;
+            if sync != 0 {
+                sync_slots = blocks.min(SYNC_SLOTS as u64) as u32;
+                self.stats.sync_unchecked_blocks += blocks - sync_slots as u64;
+                self.dset(sync, 0, (sync_slots as u64 * SYNC_BYTES) as usize, d.h_stream);
+            }
+        }
+        let mut wr = 0u64;
+        if self.cfg.mode & M_NAN != 0 && self.nan.is_none() {
+            let n = self.ctxs[&ctx_key].table_n.max(1);
+            if self.ctxs[&ctx_key].wr_cap < n {
+                let old = self.ctxs[&ctx_key].wr;
+                if old != 0 { self.retired.push((ctx_key, old)); }
+                let cap = n.next_power_of_two().max(256);
+                let p = self.dalloc(d.ctx, cap as usize * std::mem::size_of::<Wr>());
+                let c = self.ctxs.get_mut(&ctx_key).unwrap();
+                c.wr = p; c.wr_cap = if p != 0 { cap } else { 0 };
+            }
+            wr = self.ctxs[&ctx_key].wr;
+            if wr != 0 { self.dset(wr, 0, n as usize * std::mem::size_of::<Wr>(), d.h_stream); }
+            let table = self.allocs.iter().map(|(s, a)| (*s, a.end, a.kind)).collect();
+            self.pending = Some(Pending { ctx: ctx_key, stream: d.h_stream, kernel: name.clone(), nth: self.launches[&name], seq: self.stats.checked, table });
+        }
         let c = &self.ctxs[&ctx_key];
         let v = View {
             allocs: c.table, n_allocs: c.table_n, mode: self.cfg.mode,
             errs: c.errs_host as u64, err_count: c.err_count, max_errs: self.cfg.max_errors, race_slots,
             seen: c.seen, seen_mask: c.seen_mask, race_words,
             race_shadow: c.race_shadow, race_epoch: c.race_epoch, race_owner: c.race_owner, launch_seq: self.launch_seq, pad: 0,
+            sync, sync_slots, pad2: 0, wr,
         };
         let slot = c.view_ring + (self.launch_seq as u64 % RING) * std::mem::size_of::<View>() as u64;
         self.h2d(slot, std::slice::from_ref(&v), d.h_stream);
         let r = (self.api.set_launch_data)(d.h_launch, d.function, d.h_stream, slot as *const c_void);
         self.ok(r, "sanitizerSetLaunchCallbackData");
+    }
+
+    unsafe fn launch_end(&mut self) {
+        let Some(p) = self.pending.take() else { return };
+        let Some(c) = self.ctxs.get(&p.ctx) else { return };
+        let n = p.table.len();
+        let mut rows = vec![Wr::default(); n];
+        let tracked = c.wr != 0 && self.stats.patched_modules > 0 && self.stats.patch_failures.is_empty() && !self.cfg.nan_all;
+        if tracked && n > 0 && (self.api.d2h)(rows.as_mut_ptr() as P, c.wr as P, n * std::mem::size_of::<Wr>(), p.stream) != 0 { return; }
+        let ranges: Vec<NanRange> = p.table.iter().zip(&rows).filter_map(|(&(start, end, kind), w)| {
+            if tracked {
+                if w.hi == 0 { return None; }
+                let lo = (!w.nlo).max(start);
+                Some(NanRange { start, end, kind, lo, hi: w.hi.min(end), dtype: self.cfg.nan_dtype.unwrap_or_else(|| Dtype::from_sizes(w.sizes)) })
+            } else if kind == "device" || kind == "managed" {
+                Some(NanRange { start, end, kind, lo: start, hi: end, dtype: self.cfg.nan_dtype.unwrap_or(Dtype::F32) })
+            } else { None }
+        }).collect();
+        self.stats.nan_scanned_launches += 1;
+        let mut budget = self.cfg.nan_budget;
+        for r in &ranges {
+            let mut lo = r.lo - (r.lo - r.start) % r.dtype.size();
+            while lo < r.hi {
+                let len = (r.hi - lo).min(64 << 20).min(budget);
+                if len == 0 { self.stats.nan_skipped_bytes += r.hi - lo; break; }
+                let mut buf = vec![0u8; len as usize];
+                if (self.api.d2h)(buf.as_mut_ptr() as P, lo as P, len as usize, p.stream) != 0 { break; }
+                budget -= len;
+                self.stats.nan_scanned_bytes += len;
+                if let Some(hit) = scan_nonfinite(&buf, r.dtype) {
+                    let off = lo - r.start + hit.index as u64 * r.dtype.size();
+                    let count = scan_count(&buf, r.dtype);
+                    self.nan = Some(json!({
+                        "kernel": p.kernel, "launch_of_kernel": p.nth, "checked_launch": p.seq, "value": hit.what, "bits": format!("{:#x}", hit.bits),
+                        "dtype": r.dtype.name(), "index": off / r.dtype.size(), "byte_offset": off, "nonfinite_in_chunk": count,
+                        "buffer": {"start": format!("{:#x}", r.start), "size": r.end - r.start, "kind": r.kind, "written_lo": format!("{:#x}", r.lo), "written_hi": format!("{:#x}", r.hi)},
+                        "source": if tracked { "written-range" } else { "all-allocations" },
+                    }));
+                    self.write_report();
+                    return;
+                }
+                lo += len;
+            }
+        }
     }
 
     unsafe fn synchronized(&mut self) {
@@ -467,15 +580,27 @@ impl State {
                 let alloc = self.allocs.range(..=e.addr).next_back().map(|(s, a)| json!({"start": format!("{s:#x}"), "size": a.end - s, "kind": a.kind, "offset": e.addr as i128 - *s as i128}));
                 let near_end = self.allocs.range(..=e.addr).next_back().map(|(s, a)| e.addr >= a.end && e.addr - a.end < 1 << 20 && e.addr >= *s).unwrap_or(false);
                 let kind = KIND_NAMES.get(e.kind as usize).copied().unwrap_or("?");
+                if kind.starts_with("sync") {
+                    let other = f.filter(|f| e.addr >= f.pc && e.addr < f.pc + f.size.max(1)).map(|f| e.addr - f.pc);
+                    errs.push(json!({
+                        "kind": kind, "kernel": f.map(|f| f.name.clone()), "module": f.map(|f| f.module).filter(|m| *m != usize::MAX),
+                        "pc": format!("{:#x}", e.pc), "func_offset": f.map(|f| e.pc - f.pc), "barrier_index": e.size,
+                        "other_func_offset": other, "barriers_max": if kind == "sync-missed" { Some(e.other) } else { None },
+                        "block": e.b, "thread": e.t, "count": hits.get(&(i as u32)).copied().unwrap_or(1),
+                    }));
+                    continue;
+                }
+                let global_race = kind.starts_with("race-global");
                 errs.push(json!({
                     "kind": kind, "access": if e.flags & 4 != 0 { "atomic" } else if e.flags & 2 != 0 { "write" } else { "read" }, "size": e.size,
                     "kernel": f.map(|f| f.name.clone()), "module": f.map(|f| f.module).filter(|m| *m != usize::MAX),
                     "pc": format!("{:#x}", e.pc), "func_offset": f.map(|f| e.pc - f.pc),
-                    "address": if kind.starts_with("race") || kind == "oob-shared" { format!("smem+{:#x}", e.addr) } else { format!("{:#x}", e.addr) },
-                    "block": e.b, "thread": e.t, "other_thread": if kind.starts_with("race") { Some(e.other) } else { None },
+                    "address": if (kind.starts_with("race") && !global_race) || kind == "oob-shared" { format!("smem+{:#x}", e.addr) } else { format!("{:#x}", e.addr) },
+                    "block": e.b, "thread": e.t, "other_thread": if kind.starts_with("race") && !global_race { Some(e.other) } else { None },
+                    "other_block": if global_race { Some(e.other) } else { None },
                     "shared_size": if kind == "oob-shared" { Some(e.other) } else { None },
                     "count": hits.get(&(i as u32)).copied().unwrap_or(1),
-                    "alloc": if kind == "oob-global" && !near_end { None } else { alloc.filter(|_| !kind.starts_with("race") && kind != "oob-shared") },
+                    "alloc": if kind == "oob-global" && !near_end { None } else { alloc.filter(|_| (!kind.starts_with("race") || global_race) && kind != "oob-shared") },
                 }));
             }
         }
@@ -489,19 +614,52 @@ impl State {
                 mods.push(json!({"module": idx, "cubin": p.display().to_string()}));
             }
         }
-        let tool: Vec<&str> = [(1, "memcheck"), (2, "initcheck"), (4, "racecheck")].iter().filter(|(b, _)| self.cfg.mode & b != 0).map(|x| x.1).collect();
+        let tool: Vec<&str> = [(M_MEM, "memcheck"), (M_INIT, "initcheck"), (M_RACE, "racecheck"), (M_SYNC, "synccheck"), (M_NAN, "nan")].iter().filter(|(b, _)| self.cfg.mode & b != 0).map(|x| x.1).collect();
         let v = json!({
             "tool": tool, "errors": errs, "error_sites": total, "dropped_sites": dropped,
             "launches_checked": self.stats.checked, "launches_unchecked": self.stats.skipped, "checked_by_kernel": self.stats.by_kernel,
             "budget_stop": self.budget_hit, "modules_patched": self.stats.patched_modules, "patch_failures": self.stats.patch_failures,
             "initcheck_shadow_bytes": self.stats.init_shadow_bytes, "initcheck_untracked_bytes": self.stats.init_untracked_bytes,
             "racecheck_capped_launches": self.stats.race_capped_launches, "modules": mods,
+            "racecheck_global_shadow_bytes": self.stats.grace_shadow_bytes, "racecheck_global_untracked_bytes": self.stats.grace_untracked_bytes,
+            "synccheck_unchecked_blocks": self.stats.sync_unchecked_blocks,
+            "nan": self.nan, "nan_scanned_launches": self.stats.nan_scanned_launches, "nan_scanned_bytes": self.stats.nan_scanned_bytes, "nan_skipped_bytes": self.stats.nan_skipped_bytes,
             "api_errors": self.errors.iter().take(50).collect::<Vec<_>>(), "elapsed_s": self.t0.elapsed().as_secs_f64(),
         });
         let tmp = self.cfg.out.with_extension("tmp");
         if std::fs::write(&tmp, serde_json::to_vec_pretty(&v).unwrap_or_default()).is_ok() { let _ = std::fs::rename(&tmp, &self.cfg.out); }
     }
 }
+
+struct NanRange { start: u64, end: u64, kind: &'static str, lo: u64, hi: u64, dtype: Dtype }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Dtype { F16, Bf16, F32, F64 }
+
+impl Dtype {
+    fn parse(s: &str) -> Option<Dtype> { match s { "f16" | "half" => Some(Dtype::F16), "bf16" => Some(Dtype::Bf16), "f32" | "float" => Some(Dtype::F32), "f64" | "double" => Some(Dtype::F64), _ => None } }
+    fn from_sizes(mask: u32) -> Dtype { if mask == 8 { Dtype::F64 } else if mask == 2 { Dtype::F16 } else { Dtype::F32 } }
+    fn size(self) -> u64 { match self { Dtype::F16 | Dtype::Bf16 => 2, Dtype::F32 => 4, Dtype::F64 => 8 } }
+    fn name(self) -> &'static str { match self { Dtype::F16 => "f16", Dtype::Bf16 => "bf16", Dtype::F32 => "f32", Dtype::F64 => "f64" } }
+    fn classify(self, b: &[u8]) -> Option<(&'static str, u64)> {
+        let (bits, exp, man, sign, all) = match self {
+            Dtype::F16 => { let x = u16::from_le_bytes([b[0], b[1]]) as u64; (x, (x >> 10) & 0x1f == 0x1f, x & 0x3ff, x >> 15, x == 0xffff) }
+            Dtype::Bf16 => { let x = u16::from_le_bytes([b[0], b[1]]) as u64; (x, (x >> 7) & 0xff == 0xff, x & 0x7f, x >> 15, x == 0xffff) }
+            Dtype::F32 => { let x = u32::from_le_bytes(b[..4].try_into().unwrap()) as u64; (x, (x >> 23) & 0xff == 0xff, x & 0x7f_ffff, x >> 31, x == 0xffff_ffff) }
+            Dtype::F64 => { let x = u64::from_le_bytes(b[..8].try_into().unwrap()); (x, (x >> 52) & 0x7ff == 0x7ff, x & 0xf_ffff_ffff_ffff, x >> 63, x == u64::MAX) }
+        };
+        if !exp || all { return None; }
+        Some((if man != 0 { "nan" } else if sign != 0 { "-inf" } else { "inf" }, bits))
+    }
+}
+
+struct Hit { index: usize, what: &'static str, bits: u64 }
+
+fn scan_nonfinite(buf: &[u8], t: Dtype) -> Option<Hit> {
+    buf.chunks_exact(t.size() as usize).enumerate().find_map(|(i, c)| t.classify(c).map(|(what, bits)| Hit { index: i, what, bits }))
+}
+
+fn scan_count(buf: &[u8], t: Dtype) -> usize { buf.chunks_exact(t.size() as usize).filter(|c| t.classify(c).is_some()).count() }
 
 fn static_smem(cubin: &[u8], kernel: &str) -> u64 {
     let want = format!(".nv.shared.{kernel}");
@@ -554,10 +712,11 @@ unsafe extern "system" fn callback(_ud: P, domain: u32, cbid: u32, data: *const 
         (DOM_RESOURCE, CB_DEV_FREE) | (DOM_RESOURCE, CB_HOST_FREE) | (DOM_RESOURCE, CB_FREE_ASYNC) => { let d = &*(data as *const MemoryData); s.mem_free(d.address); }
         (DOM_RESOURCE, CB_VIRT_RESERVE) => {
             let d = &*(data as *const VirtualRange);
-            if d.size > 0 { s.allocs.insert(d.address, AllocInfo { end: d.address + d.size, shadow: 0, flags: 0, ctx: 0, kind: "virtual" }); s.alloc_ver += 1; }
+            if d.size > 0 { s.allocs.insert(d.address, AllocInfo { end: d.address + d.size, shadow: 0, rshadow: 0, flags: 0, ctx: 0, kind: "virtual" }); s.alloc_ver += 1; }
         }
         (DOM_RESOURCE, CB_VIRT_RELEASE) => { let d = &*(data as *const VirtualRange); s.mem_free(d.address); }
         (DOM_LAUNCH, CB_LAUNCH_BEGIN) => s.launch(&*(data as *const LaunchData)),
+        (DOM_LAUNCH, CB_LAUNCH_END) => s.launch_end(),
         (DOM_MEMCPY, CB_MEMCPY_STARTING) => {
             let d = &*(data as *const MemcpyData);
             if d.direction == DIR_H2D || d.direction == DIR_D2D || d.direction == 0 {
@@ -601,7 +760,7 @@ fn init() -> Result<(), String> {
     let s = State {
         api, cfg, sub, patch_image: None, ctxs: HashMap::new(), allocs: BTreeMap::new(), alloc_ver: 0, retired: vec![],
         modules: HashMap::new(), module_count: 0, funcs: HashMap::new(), launches: HashMap::new(), launch_seq: 0,
-        first_check: None, budget_hit: false, stats: Stats::default(), errors: vec![], t0: Instant::now(), unreported: false,
+        first_check: None, budget_hit: false, stats: Stats::default(), errors: vec![], t0: Instant::now(), unreported: false, pending: None, nan: None,
     };
     let _ = s.sub;
     STATE.set(Mutex::new(s)).map_err(|_| "initialized twice".to_string())?;
@@ -614,5 +773,70 @@ pub extern "C" fn InitializeInjection() -> c_int {
     match init() {
         Ok(()) => 1,
         Err(e) => { eprintln!("fta-sanitizer: {e}"); 0 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nan_scan_finds_first_nonfinite_f32() {
+        let v: Vec<f32> = vec![1.0, 2.0, f32::INFINITY, f32::NAN];
+        let b: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+        let h = scan_nonfinite(&b, Dtype::F32).unwrap();
+        assert_eq!((h.index, h.what), (2, "inf"));
+        assert_eq!(scan_count(&b, Dtype::F32), 2);
+        let n: Vec<u8> = [0.5f32, -f32::INFINITY].iter().flat_map(|x| x.to_le_bytes()).collect();
+        assert_eq!(scan_nonfinite(&n, Dtype::F32).unwrap().what, "-inf");
+    }
+
+    #[test]
+    fn nan_scan_ignores_all_ones_sentinel_and_finite() {
+        let b: Vec<u8> = [-1i32, 7, 0].iter().flat_map(|x| x.to_le_bytes()).collect();
+        assert!(scan_nonfinite(&b, Dtype::F32).is_none());
+        let canon: Vec<u8> = [0u32, 0x7fff_ffff].iter().flat_map(|x| x.to_le_bytes()).collect();
+        let h = scan_nonfinite(&canon, Dtype::F32).unwrap();
+        assert_eq!((h.index, h.what, h.bits), (1, "nan", 0x7fff_ffff));
+    }
+
+    #[test]
+    fn nan_scan_other_dtypes() {
+        let d: Vec<u8> = [1.0f64, f64::NAN].iter().flat_map(|x| x.to_le_bytes()).collect();
+        assert_eq!(scan_nonfinite(&d, Dtype::F64).unwrap().index, 1);
+        let h: Vec<u8> = [0x3c00u16, 0x7c00, 0x7e00].iter().flat_map(|x| x.to_le_bytes()).collect();
+        let x = scan_nonfinite(&h, Dtype::F16).unwrap();
+        assert_eq!((x.index, x.what), (1, "inf"));
+        let bf: Vec<u8> = [0x3f80u16, 0x7fc0].iter().flat_map(|x| x.to_le_bytes()).collect();
+        assert_eq!(scan_nonfinite(&bf, Dtype::Bf16).unwrap().what, "nan");
+    }
+
+    #[test]
+    fn dtype_from_access_sizes() {
+        assert_eq!(Dtype::from_sizes(8), Dtype::F64);
+        assert_eq!(Dtype::from_sizes(2), Dtype::F16);
+        assert_eq!(Dtype::from_sizes(4 | 16), Dtype::F32);
+        assert_eq!(Dtype::parse("bf16"), Some(Dtype::Bf16));
+        assert_eq!(Dtype::parse("int"), None);
+    }
+
+    #[test]
+    fn tool_names_map_to_modes() {
+        std::env::set_var("FTA_SAN_TOOL", "synccheck,nan");
+        assert_eq!(Cfg::from_env().unwrap().mode, M_SYNC | M_NAN);
+        std::env::set_var("FTA_SAN_TOOL", "all");
+        assert_eq!(Cfg::from_env().unwrap().mode, M_MEM | M_INIT | M_RACE | M_SYNC);
+        std::env::set_var("FTA_SAN_TOOL", "bogus");
+        assert!(Cfg::from_env().is_err());
+        std::env::remove_var("FTA_SAN_TOOL");
+    }
+
+    #[test]
+    fn view_layout_matches_device() {
+        assert_eq!(std::mem::size_of::<View>(), 112);
+        assert_eq!(std::mem::size_of::<DevAlloc>(), 32);
+        assert_eq!(std::mem::size_of::<Wr>(), 24);
+        assert_eq!(KIND_NAMES[8], "sync-divergent");
+        assert_eq!(KIND_NAMES[12], "race-global-waw");
     }
 }

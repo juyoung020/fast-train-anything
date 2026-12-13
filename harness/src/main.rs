@@ -1,9 +1,8 @@
 use tfa::native_cli::{self, Env};
-use tfa::{agent, agent_native, aggregate, baseline, benchx, bisect, calib, judge, card_audit, card_coverage, cards, contract_check, eval, glossary, hook, jobs, mcp, model, native_lint, native_new, native_report, ptxas, selftest, sol, spec_ask, spec_check, tools, train_eq, unit, util, validate, verify};
+use tfa::{agent, agent_native, aggregate, baseline, bisect, calib, judge, card_audit, card_coverage, cards, contract_check, eval, glossary, hook, jobs, mcp, model, native_lint, native_new, native_report, ptxas, selftest, sol, spec_ask, spec_check, tools, train_eq, util::Outcome, validate, verify};
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
-use unit::Outcome;
 
 #[derive(Parser)]
 #[command(about = "fast-train-anything harness (tfa)")]
@@ -31,19 +30,6 @@ enum Cmd {
     },
     #[command(about = "aggregate records into ontology/techniques/, ontology/index.json and docs/*.md")]
     Build,
-    #[command(about = "look up techniques by bottleneck, category, id, domain or free text")]
-    Query {
-        #[arg(long)]
-        bottleneck: Option<String>,
-        #[arg(long)]
-        category: Option<String>,
-        #[arg(long)]
-        technique: Option<String>,
-        #[arg(long)]
-        domain: Option<String>,
-        #[arg(long)]
-        text: Option<String>,
-    },
     #[command(about = "confirm every evidence path exists at the recorded commit (uses `gh api`, cached)")]
     CheckEvidence {
         #[arg(long)]
@@ -51,51 +37,11 @@ enum Cmd {
         #[arg(long, default_value_t = 8)]
         jobs: usize,
     },
-    #[command(about = "time a command; with --baseline or --unit: A/A rotation rounds with an IQR noise band. Bounded by --budget (whole bench), warm-up discarded, auto stop at steady state.")]
-    Bench {
-        #[arg(long)]
-        name: Option<String>,
-        #[arg(help = "discarded warm-up runs (per side in A/A mode)")]
-        #[arg(long, default_value_t = 1)]
-        warmup: usize,
-        #[arg(help = "fixed number of timed runs (single-command mode); default: auto stop at steady state")]
-        #[arg(long)]
-        repeat: Option<usize>,
-        #[arg(long)]
-        metric_prefix: Option<String>,
-        #[arg(help = "metric is lower-is-better (default higher, e.g. SPS)")]
-        #[arg(long)]
-        lower_is_better: bool,
-        #[arg(long, default_value = "bench")]
-        out_dir: PathBuf,
-        #[arg(help = "baseline command (string) for A/A rotation against the command after --")]
-        #[arg(long)]
-        baseline: Option<String>,
-        #[arg(help = "use the unit's bench section and store .tfa/units/<unit>/bench.json")]
-        #[arg(long)]
-        unit: Option<String>,
-        #[arg(help = "fixed number of A/A rounds; default: unit.json bench.rounds, else auto stop at steady state")]
-        #[arg(long)]
-        rounds: Option<usize>,
-        #[arg(help = "parse `TFA_MICRO k=v` breakdown lines (kernel/launch/sync/h2d/d2h ms)")]
-        #[arg(long)]
-        micro: bool,
-        #[arg(help = "wall-clock seconds for the whole bench, warm-up included (a run still going is killed)")]
-        #[arg(long, alias = "max-time", default_value_t = 60.0)]
-        budget: f64,
-        #[arg(help = "do not stop at steady state (run to --repeat/--rounds or the budget)")]
-        #[arg(long)]
-        no_steady: bool,
-        #[arg(help = "steady-state CV threshold over the last 20 iterations")]
-        #[arg(long, alias = "until-stable", default_value_t = 0.02)]
-        cv: f64,
-        #[arg(last = true)]
-        cmd: Vec<String>,
+    #[command(about = "stdio MCP server listing the core tools of one role (tool_registry.yaml)")]
+    Mcp {
+        #[arg(long, default_value = "planner", value_parser = ["planner", "spec"])]
+        role: String,
     },
-    #[command(about = "compare two bench JSON files (speedup, bootstrap change test, measurement warnings)")]
-    Compare { a: PathBuf, b: PathBuf },
-    #[command(about = "stdio MCP server exposing every command as a tfa_* tool")]
-    Mcp,
     #[command(about = "check toolchain, CUDA, driver, GPU counter permission, TdrDelay, binaries, embedding model; prints fixes")]
     Doctor {
         #[arg(help = "download the embedding model if missing (needs the `hf` CLI)")]
@@ -109,208 +55,17 @@ enum Cmd {
         #[arg(long)]
         dry_run: bool,
     },
-    #[command(about = "profile a training command (cProfile for Python), rank hotspots, guess bottlenecks")]
-    Profile {
-        #[arg(last = true, required = true)]
-        cmd: Vec<String>,
-    },
-    #[command(about = "bottleneck -> pillar -> ontology techniques")]
-    Plan {
-        #[arg(long)]
-        bottleneck: Vec<String>,
-        #[arg(long, default_value_t = 8)]
-        limit: usize,
-    },
     #[command(about = "compact explanation of one technique")]
     Explain { technique: String },
-    #[command(about = "create a unit")]
-    Init {
-        unit: String,
-        #[arg(long)]
-        original: Option<String>,
-        #[arg(long)]
-        candidate: Option<String>,
-        #[arg(long)]
-        python_target: Option<String>,
-        #[arg(long)]
-        python_candidate: Option<String>,
-        #[arg(long, default_value = "python")]
-        python: String,
-        #[arg(long)]
-        sources: Vec<String>,
-        #[arg(long)]
-        candidate_sources: Vec<String>,
-        #[arg(long)]
-        build: Option<String>,
-        #[arg(long)]
-        test: Option<String>,
-        #[arg(long)]
-        tests: Vec<String>,
-        #[arg(long)]
-        pillar: Option<String>,
-        #[arg(long)]
-        bottleneck: Option<String>,
-        #[arg(long)]
-        enable_file: Option<String>,
-        #[arg(long)]
-        force: bool,
-    },
-    #[command(about = "set a stored tolerance (user decision; > 1e-3 needs --allow-large-tolerance)")]
-    Tolerance {
-        unit: String,
-        #[arg(long)]
-        dtype: String,
-        #[arg(long)]
-        atol: Option<f64>,
-        #[arg(long)]
-        rtol: Option<f64>,
-        #[arg(long)]
-        ulp: Option<u64>,
-        #[arg(long)]
-        peak: Option<bool>,
-        #[arg(long)]
-        allow_large_tolerance: bool,
-    },
-    #[command(about = "record the original's behaviour (visible + held-out cases, fingerprints)")]
-    Record {
-        unit: String,
-        #[arg(long)]
-        inputs: Option<PathBuf>,
-        #[arg(long, default_value_t = 200)]
-        count: usize,
-        #[arg(long)]
-        no_edges: bool,
-        #[arg(long)]
-        held_out_every: Option<usize>,
-        #[arg(long, default_value_t = 20)]
-        held_out_fresh: usize,
-        #[arg(long, default_value_t = 1)]
-        seed: u64,
-    },
-    #[command(about = "replay visible cases through the candidate, dtype-aware comparison")]
-    Diff {
-        unit: String,
-        #[arg(long)]
-        atol: Option<f64>,
-        #[arg(long)]
-        rtol: Option<f64>,
-        #[arg(long)]
-        ulp: Option<u64>,
-        #[arg(long)]
-        peak: bool,
-        #[arg(long, default_value_t = 5)]
-        show: usize,
-        #[arg(long)]
-        write_known_failures: bool,
-        #[arg(long)]
-        prune_known_failures: bool,
-    },
-    #[command(about = "definition of done")]
-    Gate {
-        unit: String,
-        #[arg(long)]
-        accept_known_failures: bool,
-        #[arg(long)]
-        accept_missing_baseline: bool,
-    },
-    #[command(about = "CI: replay + bench every unit")]
-    Check {
-        units: Vec<String>,
-        #[arg(long)]
-        no_bench: bool,
-        #[arg(long, default_value_t = 5.0)]
-        max_slowdown: f64,
-    },
-    #[command(about = "swap the candidate in (marker block)")]
-    Enable {
-        unit: String,
-        #[arg(help = "user only: skip the gate/bench requirement")]
-        #[arg(long)]
-        force: bool,
-    },
-    #[command(about = "remove the marker block")]
-    Disable { unit: String },
-    #[command(about = "replay shadow-sampled inputs through both sides")]
-    Shadow {
-        unit: String,
-        #[arg(long)]
-        inputs: Option<PathBuf>,
-        #[arg(long, default_value_t = 1.0)]
-        sample: f64,
-        #[arg(long, default_value_t = 1)]
-        seed: u64,
-    },
-    #[command(about = "differential fuzzing")]
-    Fuzz {
-        unit: String,
-        #[arg(long, default_value_t = 200)]
-        cases: usize,
-        #[arg(long, default_value_t = 1)]
-        seed: u64,
-        #[arg(long)]
-        time: Option<f64>,
-        #[arg(long)]
-        keep: bool,
-        #[arg(long)]
-        journal: bool,
-    },
-    #[command(about = "units overview")]
-    Status,
-    #[command(about = "write .tfa/MAP.md; --check fails on stale units")]
-    Map {
-        #[arg(long)]
-        check: bool,
-    },
-    #[command(about = "audit log tail")]
-    Log {
-        #[arg(long)]
-        unit: Option<String>,
-        #[arg(long, default_value_t = 30)]
-        n: usize,
-    },
-    #[command(about = ".tfa/RULES.md")]
-    Rules {
-        #[arg(long)]
-        add: Option<String>,
-    },
     #[command(about = "plant wrong optimizations and confirm the checkers catch them")]
     Selftest {
         #[arg(long)]
         keep: bool,
     },
-    #[command(about = "write .tfa/REPORT.md + card.svg (units); `--native`: the native-rebuild report (.tfa/REPORT.md + report.json)")]
-    Report {
-        #[arg(long)]
-        native: bool,
-        #[command(flatten)]
-        nr: native_cli::NativeReportArgs,
-    },
-    #[command(about = "agent loop with attempt limit (unit flow); `--flow native`: the whole native rebuild, no questions")]
-    Go {
-        #[arg(help = "unit (unit flow)")]
-        #[arg(required_unless_present = "flow")]
-        unit: Option<String>,
-        #[arg(long, required_unless_present = "flow")]
-        agent: Option<String>,
-        #[arg(help = "`native`: run the native-rebuild flow (doctor .. report) on --project")]
-        #[arg(long, value_parser = ["native"], conflicts_with_all = ["unit", "agent"])]
-        flow: Option<String>,
-        #[command(flatten)]
-        native: native_cli::GoNativeArgs,
-        #[arg(long, default_value_t = 3)]
-        attempts: usize,
-        #[arg(long)]
-        bench: bool,
-        #[arg(long)]
-        enable: bool,
-    },
-    #[command(about = "delegate to rust-anything / fast-anything")]
-    Port {
-        #[arg(long)]
-        backend: String,
-        #[arg(last = true)]
-        args: Vec<String>,
-    },
+    #[command(about = "the native-rebuild report (.tfa/REPORT.md + report.json)")]
+    Report(native_cli::NativeReportArgs),
+    #[command(about = "the native rebuild on --project, no questions: doctor, baseline, sol, design, generate, parallel module agents, final measurement, verify, audit, judge, repair, train-eq, report")]
+    Go(native_cli::GoNativeArgs),
     #[command(about = "print a module card (sim|obs|policy|algo|runner|datapath|verify|v2|none), `coverage` to check every technique id is carded, or `build` to regenerate ontology/cards from the ontology; `card coverage --placement` also checks technique placement; `card audit` turns the end measurement into repair items")]
     #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
     Card {
@@ -365,6 +120,8 @@ enum Cmd {
     Eval(native_cli::EvalArgs),
     #[command(about = "L1-L3 verification of the native build against the recorded truth (the gate)")]
     Verify(native_cli::VerifyArgs),
+    #[command(about = "one kernel of the native program on its recorded L1 cases: median us, GB/s, GFLOP/s, ratio to its sol bound")]
+    Kbench(tfa::kbench::KbenchArgs),
     #[command(about = "isolate a verification failure: FTA_OFF flag bisection or module oracle mixing")]
     Bisect(native_cli::BisectArgs),
     #[command(about = "L4 training-outcome equivalence (background)")]
@@ -381,8 +138,6 @@ enum Cmd {
         #[command(subcommand)]
         action: OntoCmd,
     },
-    #[command(hide = true, name = "__demo")]
-    Demo { variant: String },
 }
 
 #[derive(Subcommand)]
@@ -502,6 +257,10 @@ enum NativeCmd {
     Lint(native_cli::NativeLintArgs),
     #[command(about = "registers, stack, spills, smem per kernel from nvcc -Xptxas -v (.tfa/native/resources.json)")]
     Resources(native_cli::NativeResourcesArgs),
+    #[command(about = "capture the step as a CUDA graph: zero host syncs/allocations inside, replay == eager")]
+    GraphCheck(tfa::graphcheck::GraphCheckArgs),
+    #[command(about = "peak VRAM at target env count, 128-byte alignment of buffers and SoA strides, stream overlap vs sol co_resident")]
+    MemAudit(tfa::memaudit::MemAuditArgs),
 }
 
 #[derive(Subcommand)]
@@ -521,14 +280,14 @@ enum JobCmd {
     Stop { name: String },
 }
 
+static OUT_BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn emit(r: Result<Outcome, String>, json: bool) -> i32 {
     match r {
         Ok(o) => {
-            if json {
-                println!("{}", o.data);
-            } else {
-                println!("{}", o.text.trim_end());
-            }
+            let s = if json { o.data.to_string() } else { o.text.trim_end().to_string() };
+            OUT_BYTES.fetch_add(s.len() + 1, std::sync::atomic::Ordering::Relaxed);
+            println!("{s}");
             i32::from(o.verdict == "fail")
         }
         Err(e) => {
@@ -558,9 +317,48 @@ fn find_root(arg: &Option<PathBuf>) -> Option<PathBuf> {
 }
 
 fn main() {
-    // Windows debug builds; run everything on a thread with a larger stack.
+    let t0 = std::time::Instant::now();
     let code = std::thread::Builder::new().stack_size(64 << 20).spawn(real_main).expect("spawn main thread").join().unwrap_or(101);
+    log_cli(t0);
     std::process::exit(code);
+}
+
+fn log_cli(t0: std::time::Instant) {
+    if std::env::var_os("TFA_USAGE_LOGGED").is_some() {
+        return;
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut words = vec![];
+    let mut project = None;
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--" {
+            break;
+        }
+        if a == "--project" || a == "--root" {
+            if a == "--project" {
+                project = args.get(i + 1).map(PathBuf::from);
+            }
+            i += 2;
+            continue;
+        }
+        if let Some(p) = a.strip_prefix("--project=") {
+            project = Some(PathBuf::from(p));
+        }
+        if !a.starts_with('-') {
+            words.push(a);
+        }
+        i += 1;
+    }
+    let Some(e) = tfa::registry::get().for_argv(&words) else { return };
+    if matches!(e.tool.as_str(), "tfa_mcp" | "tfa_hook") {
+        return;
+    }
+    let project = project.unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    let role = std::env::var("TFA_ROLE").unwrap_or_else(|_| "cli".into());
+    let trigger = std::env::var("TFA_TRIGGER").ok();
+    tfa::registry::log_usage(&project, &tfa::registry::Usage { role: &role, tool: &e.tool, ms: t0.elapsed().as_millis(), out_bytes: OUT_BYTES.load(std::sync::atomic::Ordering::Relaxed), trigger: trigger.as_deref(), cand_id: std::env::var("TFA_CAND_ID").ok() });
 }
 
 fn real_main() -> i32 {
@@ -589,11 +387,6 @@ fn real_main() -> i32 {
                 }
             }
         }
-        Cmd::Query { bottleneck, category, technique, domain, text } => {
-            let root = model::root_from(&cli.root);
-            tools::query(&root, bottleneck, category, technique, domain, text);
-            0
-        }
         Cmd::CheckEvidence { repo, jobs } => {
             let root = model::root_from(&cli.root);
             match tools::check_evidence(&root, repo, jobs) {
@@ -605,77 +398,12 @@ fn real_main() -> i32 {
                 }
             }
         }
-        Cmd::Bench { name, warmup, repeat, metric_prefix, lower_is_better, out_dir, baseline, unit: unit_name, rounds, micro, budget, no_steady, cv, cmd } => {
-            let speed = benchx::Speed { budget_s: budget, fixed: None, steady: !no_steady, cv };
-            if unit_name.is_some() || baseline.is_some() {
-                let r = (|| -> Result<Outcome, String> {
-                    let (base, cand, mp, hib, fixed, u) = if let Some(n) = &unit_name {
-                        let u = unit::load_unit(&project, n)?;
-                        let b = u.bench.clone().ok_or("unit.json has no `bench` section {baseline, candidate, metric_prefix?, rounds?}")?;
-                        (util::shell_split(&b.baseline), util::shell_split(&b.candidate), b.metric_prefix.clone().or(metric_prefix.clone()), b.higher_is_better.unwrap_or(!lower_is_better), rounds.or(b.rounds), Some(u))
-                    } else {
-                        if cmd.is_empty() {
-                            return Err("give the candidate command after --".into());
-                        }
-                        (util::shell_split(baseline.as_deref().unwrap()), cmd.clone(), metric_prefix.clone(), !lower_is_better, rounds, None)
-                    };
-                    let r = benchx::ab_bench(&project, &benchx::AbOpts { baseline: base, candidate: cand, warmup, metric_prefix: mp, higher_is_better: hib, micro, speed: benchx::Speed { fixed, ..speed.clone() } })?;
-                    let text = format!(
-                        "{}: speedup {:.3}x, paired change median {:.2}% [IQR {:.2}..{:.2}], A/A band {:.2}..{:.2}%, bootstrap {} CI {}\nwarnings: {}",
-                        r["verdict"].as_str().unwrap_or(""),
-                        r["speedup"].as_f64().unwrap_or(f64::NAN),
-                        r["paired_change_pct"]["median"].as_f64().unwrap_or(f64::NAN),
-                        r["paired_change_pct"]["q1"].as_f64().unwrap_or(f64::NAN),
-                        r["paired_change_pct"]["q3"].as_f64().unwrap_or(f64::NAN),
-                        r["aa_band_pct"]["q1"].as_f64().unwrap_or(f64::NAN),
-                        r["aa_band_pct"]["q3"].as_f64().unwrap_or(f64::NAN),
-                        r["bootstrap"]["verdict"],
-                        r["bootstrap"]["ci95_change_pct"],
-                        r["warnings"]
-                    ) + &format!(
-                        "\nmeasured {} rounds in {:.1}s (total {:.1}s of budget {}s, warm-up {:.1}s discarded); stop: {}",
-                        r["rounds_done"],
-                        r["measurement"]["measure_s"].as_f64().unwrap_or(0.0),
-                        r["measurement"]["total_s"].as_f64().unwrap_or(0.0),
-                        budget,
-                        r["measurement"]["warmup_s"].as_f64().unwrap_or(0.0),
-                        r["measurement"]["stop"].as_str().unwrap_or("")
-                    );
-                    if let Some(u) = &u {
-                        agent::save_unit_bench(&project, u, &r)?;
-                        util::audit(&project, "bench", Some(&u.name), r["verdict"].as_str().unwrap_or(""), serde_json::json!({"speedup": r["speedup"]}));
-                    } else {
-                        let p = out_dir.join(format!("{}-{}.json", name.clone().unwrap_or("ab".into()), util::now()));
-                        util::write_json(&p, &serde_json::json!({"result": r, "provenance": benchx::provenance(&project)}))?;
-                    }
-                    Ok(Outcome::new(if r["verdict"] == "slower" { "fail" } else { "info" }, r, text))
-                })();
-                emit(r, j)
-            } else {
-                match tools::bench(tools::BenchOpts { name: name.unwrap_or_else(|| "bench".into()), warmup, metric_prefix, out_dir, cmd, micro, speed: benchx::Speed { fixed: repeat, ..speed } }) {
-                    Ok(_) => 0,
-                    Err(e) => {
-                        eprintln!("bench failed: {e}");
-                        1
-                    }
-                }
-            }
-        }
-        Cmd::Compare { a, b } => match tools::compare(&a, &b) {
-            Ok(()) => 0,
-            Err(e) => {
-                eprintln!("{e}");
-                1
-            }
-        },
-        Cmd::Mcp => {
-            mcp::serve();
+        Cmd::Mcp { role } => {
+            mcp::serve(&role);
             0
         }
         Cmd::Doctor { fix } => emit(Ok(agent::doctor(&project, fix)), j),
         Cmd::Setup { remove, dry_run } => emit(agent::setup(remove, dry_run), j),
-        Cmd::Profile { cmd } => emit(agent::profile(&project, &cmd), j),
-        Cmd::Plan { bottleneck, limit } => emit(agent::plan(find_root(&cli.root).as_deref(), &project, bottleneck, limit), j),
         Cmd::Onto { action } => {
             let root = match find_root(&cli.root) {
                 Some(r) => r,
@@ -702,33 +430,9 @@ fn real_main() -> i32 {
             )
         }
         Cmd::Explain { technique } => emit(find_root(&cli.root).ok_or("ontology not found (--root)".to_string()).and_then(|r| agent::explain(&r, &technique)), j),
-        Cmd::Init { unit: u, original, candidate, python_target, python_candidate, python, sources, candidate_sources, build, test, tests, pillar, bottleneck, enable_file, force } => emit(
-            unit::init(&project, unit::InitOpts { unit: u, original, candidate, python_target, python_candidate, python, sources, candidate_sources, build, test, tests, pillar, bottleneck, enable_file, force }),
-            j,
-        ),
-        Cmd::Tolerance { unit: u, dtype, atol, rtol, ulp, peak, allow_large_tolerance } => emit(unit::set_tolerance(&project, &u, &dtype, atol, rtol, ulp, peak, allow_large_tolerance), j),
-        Cmd::Record { unit: u, inputs, count, no_edges, held_out_every, held_out_fresh, seed } => emit(unit::record(&project, unit::RecordOpts { unit: u, inputs, count, edges: !no_edges, held_out_every, held_out_fresh, seed }), j),
-        Cmd::Diff { unit: u, atol, rtol, ulp, peak, show, write_known_failures, prune_known_failures } => {
-            let ov = if atol.is_some() || rtol.is_some() || ulp.is_some() { Some((atol, rtol, ulp)) } else { None };
-            emit(unit::diff(&project, &u, unit::DiffOpts { override_tol: ov, peak, show, write_known_failures, prune_known_failures, ..Default::default() }), j)
-        }
-        Cmd::Gate { unit: u, accept_known_failures, accept_missing_baseline } => emit(unit::gate(&project, &u, unit::GateOpts { accept_known_failures, accept_missing_baseline }), j),
-        Cmd::Check { units, no_bench, max_slowdown } => emit(agent::check(&project, units, no_bench, max_slowdown), j),
-        Cmd::Enable { unit: u, force } => emit(unit::enable(&project, &u, force), j),
-        Cmd::Disable { unit: u } => emit(unit::disable(&project, &u), j),
-        Cmd::Shadow { unit: u, inputs, sample, seed } => emit(unit::shadow(&project, &u, inputs, sample, seed), j),
-        Cmd::Fuzz { unit: u, cases, seed, time, keep, journal } => emit(unit::fuzz(&project, &u, cases, seed, time, keep, journal), j),
-        Cmd::Status => emit(Ok(unit::status(&project)), j),
-        Cmd::Map { check } => emit(unit::map(&project, check), j),
-        Cmd::Log { unit: u, n } => emit(Ok(unit::log(&project, u, n)), j),
-        Cmd::Rules { add } => emit(unit::rules(&project, add), j),
         Cmd::Selftest { keep } => emit(selftest::run(keep), j),
-        Cmd::Report { native, nr } => emit(if native { native_report::run(&env, &nr) } else { unit::report(&project) }, j),
-        Cmd::Go { unit: u, agent: a, flow, native, attempts, bench, enable } => match flow {
-            Some(_) => emit(agent_native::run(&env, &native), j),
-            None => emit(agent::go(&project, agent::GoOpts { unit: u.unwrap_or_default(), agent: a.unwrap_or_default(), attempts, bench, enable }), j),
-        },
-        Cmd::Port { backend, args } => emit(agent::port(&project, &backend, &args), j),
+        Cmd::Report(nr) => emit(native_report::run(&env, &nr), j),
+        Cmd::Go(a) => emit(agent_native::run(&env, &a), j),
         Cmd::Card { action: Some(CardCmd::Audit(a)), .. } => emit(card_audit::run(&env, &a), j),
         Cmd::Card { action: None, name, placement: true, cov, .. } if name.as_deref() == Some("coverage") => emit(card_coverage::run(&env, &cov), j),
         Cmd::Card { action: None, placement: true, .. } => emit(Err("--placement goes with `tfa card coverage`".into()), j),
@@ -749,6 +453,9 @@ fn real_main() -> i32 {
         Cmd::Hook(a) => hook::run(&env, &a),
         Cmd::Eval(a) => emit(eval::run(&env, &a), j),
         Cmd::Verify(a) => emit(verify::run(&env, &a), j),
+        Cmd::Kbench(a) => emit(tfa::kbench::run(&env, &a), j),
+        Cmd::Native { action: NativeCmd::GraphCheck(a) } => emit(tfa::graphcheck::run(&env, &a), j),
+        Cmd::Native { action: NativeCmd::MemAudit(a) } => emit(tfa::memaudit::run(&env, &a), j),
         Cmd::Bisect(a) => emit(bisect::run(&env, &a), j),
         Cmd::TrainEq(a) => emit(train_eq::run(&env, &a), j),
         Cmd::Job { action } => match action {
@@ -763,10 +470,6 @@ fn real_main() -> i32 {
                 1
             }
         },
-        Cmd::Demo { variant } => {
-            selftest::demo_server(&variant);
-            0
-        }
     }
 }
 
@@ -815,14 +518,22 @@ mod tests {
                     &["bisect"],
                     &["train-eq", "--background"],
                     &["train-eq", "--reference-logs", "logs", "--seeds", "3", "--metric", "episodic_return", "--samples", "100000", "--delta", "0.05"],
-                    &["report", "--native"],
                     &["report"],
-                    &["go", "--flow", "native", "--cpu", "--agents", "stub:x", "--max-parallel", "10"],
-                    &["go", "u", "--agent", "claude"],
+                    &["go"],
+                    &["go", "--cpu", "--agents", "stub:x", "--max-parallel", "10"],
+                    &["judge", "--dry-run"],
+                    &["calib", "show"],
+                    &["spec", "check"],
+                    &["contract", "request", "split obs", "--module", "obs"],
+                    &["mcp", "--role", "spec"],
+                    &["mcp"],
                 ] {
                     parses(argv).unwrap();
                 }
-                assert!(parses(&["go"]).is_err(), "unit flow still needs unit + agent");
+                for gone in ["profile", "plan", "query", "init", "record", "diff", "gate", "bench", "compare", "check", "enable", "disable", "shadow", "fuzz", "status", "map", "port", "rules", "log"] {
+                    assert!(parses(&[gone]).is_err(), "{gone}");
+                }
+                assert!(parses(&["mcp", "--role", "patch"]).is_err());
                 assert!(parses(&["bisect", "--flags", "all", "--modules", "all"]).is_err());
                 assert!(parses(&["hook", "post"]).is_err());
                 assert!(parses(&["facts"]).is_err(), "facts was removed");
@@ -847,8 +558,8 @@ mod tests {
                     }
                 }
                 let want = [
-                    "tfa_baseline", "tfa_sol", "tfa_spec_ask", "tfa_contract_check", "tfa_native_new", "tfa_native_lint", "tfa_card_coverage", "tfa_card_audit", "tfa_verify", "tfa_bisect", "tfa_train_eq",
-                    "tfa_report", "tfa_go_native", "tfa_eval",
+                    "tfa_baseline", "tfa_sol", "tfa_spec_ask", "tfa_contract_check", "tfa_native_new", "tfa_native_lint", "tfa_card_audit", "tfa_verify", "tfa_bisect", "tfa_train_eq",
+                    "tfa_report", "tfa_go", "tfa_judge", "tfa_calib", "tfa_spec_check", "tfa_contract_request",
                 ];
                 for n in want {
                     assert!(mcp::TOOLS.iter().any(|t| t.name == n), "MCP tool {n} missing");

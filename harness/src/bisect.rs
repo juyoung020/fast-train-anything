@@ -2,7 +2,7 @@
 use crate::contract_types::{Contract, FlagClass};
 use crate::native_cli::{paths, BisectArgs, Env, VerifyArgs};
 use crate::result_types::{self as rt, BisectReport, Trial};
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::Res;
 use serde_json::Value as J;
 use std::path::PathBuf;
@@ -117,6 +117,7 @@ pub fn verify_args(run: &PathBuf, layers: &[String], contract: &PathBuf, n: usiz
         flags_off: None,
         status: paths::STATUS.into(),
         out: format!(".tfa/bisect/trial{n}.json").into(),
+        determinism: false,
     }
 }
 

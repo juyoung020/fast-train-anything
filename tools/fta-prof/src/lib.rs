@@ -22,6 +22,7 @@ pub mod symbolize;
 pub mod query;
 pub mod otlp;
 pub mod check;
+pub mod disasm;
 
 use fta_prof_model::Session;
 use output::{Bundle, RunInfo};

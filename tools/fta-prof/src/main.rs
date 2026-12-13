@@ -14,7 +14,7 @@ usage:
   fta-prof [--json] trigger <daemon-dir> capture|stop
   fta-prof [--json] flame <dir> [--gpu] [--top 15] [--depth 12] [--min-pct 1]
   fta-prof [--json] roofline [<dir>] [--measure] [--force]
-  fta-prof [--json] static <binary>
+  fta-prof [--json] disasm [<binary|cubin>] [--kernel <regex>] [--from <run or deep dir>] [--top 10] [--sm 120] [--listing]
   fta-prof [--json] report <dir> [--contract c.yaml]
   fta-prof [--json] diff <dirA> <dirB> [--limit 20]
   fta-prof [--json] findings <dir> [--min-severity 0.05] [--id <rule>]
@@ -22,12 +22,12 @@ usage:
   fta-prof [--json] merge <dir> <dir>... [--warmup 5]   (multi-rank: align steps, find stragglers)
   fta-prof [--json] query <dir> ['SELECT ... FROM gpu|cpu|kernels|device|findings ...']
   fta-prof [--json] otlp <dir> [--endpoint http://host:4318/v1development/profiles]
-  fta-prof [--json] check [--tool memcheck|initcheck|racecheck|all] [--kernel <regex>] [--max-launches N] [--budget s] [--timeout 600] [--out <dir>] -- <cmd...>
+  fta-prof [--json] check [--tool memcheck|initcheck|racecheck|synccheck|nan|all] [--kernel <regex>] [--dtype auto|f32|f64|f16|bf16] [--nan-scan-all] [--max-launches N] [--budget s] [--timeout 600] [--out <dir>] -- <cmd...>
   fta-prof [--json] symbolize <binary> <hexaddr|kernel+off>[,...]
   fta-prof mcp";
 
 struct Args { pos: Vec<String>, flags: Vec<(String, Option<String>)>, tail: Vec<String> }
-const BOOL_FLAGS: &[&str] = &["no-steady", "no-gpu", "json", "gpu", "measure", "force"];
+const BOOL_FLAGS: &[&str] = &["no-steady", "no-gpu", "json", "gpu", "measure", "force", "listing", "nan-scan-all"];
 
 fn parse(v: &[String]) -> Args {
     let mut a = Args { pos: vec![], flags: vec![], tail: vec![] };
@@ -159,16 +159,13 @@ fn real_main(a: &Args, js: bool) -> Result<(), String> {
             let v = json!({"verdict": "info", "ceilings": c, "kernels": pts});
             emit(js, &v, || serde_json::to_string_pretty(&v).unwrap());
         }
-        "static" => {
-            let p = a.pos.get(1).ok_or("static <binary>")?;
-            let rep = fta_gpu_static::analyze_path(Path::new(p), &fta_gpu_static::Options::default())?;
-            let mut s = fta_prof_model::Session::default();
-            fta_gpu_static::collect(&[PathBuf::from(p)], &fta_gpu_static::Options::default(), &mut s)?;
-            let ks: Vec<Value> = s.kernels.iter().map(|k| json!({"name": output::clip(&k.name, 160), "static": k.static_info})).collect();
-            let flags: Vec<Value> = s.findings.iter().map(|f| json!({"id": f.id, "kernel": output::clip(&f.where_, 160), "evidence": f.evidence, "techniques": fta_prof::techniques::for_rule(&f.id)})).collect();
-            let spills = s.kernels.iter().filter(|k| k.static_info.as_ref().is_some_and(|x| x.spill_load_b + x.spill_store_b > 0)).count();
-            let v = json!({"verdict": if spills > 0 { "bottleneck" } else { "clean" }, "kernels_total": ks.len(), "kernels_with_spills": spills, "kernels": ks, "flags": flags, "cubins": rep.cubins.len()});
-            emit(js, &v, || serde_json::to_string_pretty(&v).unwrap());
+        "disasm" => {
+            let o = fta_prof::disasm::Opts {
+                path: a.pos.get(1).map(PathBuf::from), kernel: a.get("kernel").map(String::from), from: a.get("from").map(PathBuf::from),
+                top: a.num("top", 10.0)? as usize, listing: a.has("listing"), sm: a.get("sm").map(|s| s.parse::<u32>().map_err(|_| format!("--sm: {s}"))).transpose()?,
+            };
+            let v = fta_prof::disasm::run(&o)?;
+            emit(js, &v, || fta_prof::disasm::human(&v));
         }
         "report" => {
             let dir = PathBuf::from(a.pos.get(1).ok_or("report <dir>")?);
@@ -234,6 +231,7 @@ fn real_main(a: &Args, js: bool) -> Result<(), String> {
                 cmd: a.tail.clone(), tool: a.get("tool").unwrap_or("memcheck").into(), kernel: a.get("kernel").map(String::from),
                 max_launches: a.num("max-launches", 0.0)? as u64, budget_s: a.num("budget", 0.0)?, timeout_s: a.num("timeout", 600.0)?,
                 out: a.get("out").map(PathBuf::from).unwrap_or_else(run::default_out),
+                dtype: a.get("dtype").filter(|d| *d != "auto").map(String::from), nan_scan_all: a.has("nan-scan-all"),
             };
             let v = fta_prof::check::run(&o)?;
             emit(js, &v, || {

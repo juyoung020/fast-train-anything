@@ -3,7 +3,7 @@ use crate::judge::Decision;
 use crate::native_cli::{paths, BisectArgs, CardAuditArgs, ContractCheckArgs, Env, GoNativeArgs, NativeLintArgs, NativeNewArgs, NativeReportArgs, SolArgs, SpecAskArgs, TrainEqArgs, VerifyArgs, BaselineArgs};
 use crate::result_types::{load, save, Speed};
 use crate::status_types::Status;
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::{read_jsonl, shell_split, Res};
 use serde_json::{json, Value as J};
 use std::collections::{BTreeMap, BTreeSet};
@@ -226,7 +226,7 @@ impl<'a> Flow<'a> {
         }
         let entry = self.a.entry.clone().or_else(|| self.state["entry"].as_str().map(String::from));
         let Some(entry) = entry else {
-            return Ok(Some(Outcome::fail("no baseline and no --entry", "tfa go --flow native --entry \"python train.py ...\"")));
+            return Ok(Some(Outcome::fail("no baseline and no --entry", "tfa go --entry \"python train.py ...\"")));
         };
         self.state["entry"] = json!(entry);
         let mut ba: BaselineArgs = parse(&["--entry", &entry]);
@@ -921,7 +921,7 @@ pub fn run(env: &Env, a: &GoNativeArgs) -> Res<Outcome> {
     let root = env.plugin_root()?;
     let stub = a.agents.strip_prefix("stub:").map(|d| env.path(d));
     if stub.is_none() && a.agents != "claude" {
-        return Ok(Outcome::fail(&format!("--agents {}: expected claude or stub:<dir>", a.agents), "tfa go --flow native --agents claude"));
+        return Ok(Outcome::fail(&format!("--agents {}: expected claude or stub:<dir>", a.agents), "tfa go --agents claude"));
     }
     let _ = crate::bootstrap::bootstrap(&env.project);
     let prev: J = load(&env.path(paths::FLOW)).unwrap_or(J::Null);

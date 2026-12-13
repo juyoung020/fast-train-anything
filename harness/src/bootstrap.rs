@@ -1,6 +1,6 @@
 use crate::native_cli::{paths, Env};
 use crate::spec_types::Spec;
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::Res;
 use serde_json::json;
 use std::path::Path;

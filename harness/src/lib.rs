@@ -1,6 +1,5 @@
 pub mod agent;
 pub mod aggregate;
-pub mod benchx;
 pub mod cardbuild;
 pub mod cards;
 pub mod jobs;
@@ -11,8 +10,8 @@ pub mod onto_place;
 pub mod onto_update;
 pub mod numerics;
 pub mod selftest;
+pub mod registry;
 pub mod tools;
-pub mod unit;
 pub mod util;
 pub mod validate;
 
@@ -49,3 +48,7 @@ pub mod sol;
 pub mod spec_ask;
 pub mod train_eq;
 pub mod verify;
+pub mod kbench;
+pub mod determinism;
+pub mod graphcheck;
+pub mod memaudit;

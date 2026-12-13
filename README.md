@@ -19,7 +19,7 @@ tfa doctor                         # CUDA·드라이버·GPU 카운터 권한·T
 tfa doctor --fix                   # 임베딩 모델(google/embeddinggemma-2) 받기
 ```
 
-`/mcp`에서 다시 연결하면 `tfa_*`와 `fta_prof_*` 도구가 뜹니다. 스킬은 `fast-train-anything:training-fast-anything`, 명령은 `/fast-train-anything:tfa`입니다.
+`/mcp`에서 다시 연결하면 `tfa_*`와 `fta_prof_*` 도구가 뜹니다. MCP에는 역할별 핵심 도구(최대 10개, `tfa mcp --role planner|spec`)만 보이고, 나머지는 판정 결과의 `next:` 안내를 따라 셸에서 씁니다. 도구 목록과 쓰는 때는 `harness/tool_registry.yaml` 한 곳에 있습니다. 스킬은 `fast-train-anything:training-fast-anything`, 명령은 `/fast-train-anything:tfa`입니다.
 
 ## 원칙
 
@@ -54,7 +54,7 @@ tfa doctor --fix                   # 임베딩 모델(google/embeddinggemma-2) �
 
 | 부품 | 역할 | 상태 |
 |---|---|---|
-| 하네스 `tfa` (`harness/`) | bootstrap, baseline, sol, contract check, native new, verify, bisect, train-eq, spec·glossary check, lint, 훅, 보고 | 명령별 테스트 통과 |
+| 하네스 `tfa` (`harness/`) | go, doctor, bootstrap, baseline, sol, judge, calib, contract check·request, spec ask·check, glossary check, native new·lint·resources, card·card audit, verify, bisect, train-eq, report, job, onto search·index·update, explain, eval, selftest, 훅 | 명령별 테스트 통과 |
 | 기반 부품 `fta-core` (`native/`) | 아레나, 스트림, CUDA Graph, 타일·리덕션·스캔, 난수, 융합 MLP, AdamW/Muon, PPO 손실, GAE, 러너 템플릿 | GPU 테스트 36개 통과 |
 | 측정 도구 `fta-prof` (`tools/`) | CPU·GPU 병목을 몇 초 안에 측정: 타임라인, 깊은 카운터, PC 샘플과 소스 줄 합계, 루프라인, 정확성 검사, 오래 도는 학습에 붙기 | 대부분 완료 (`docs/FTA_PROF_CAPABILITIES.md`) |
 | 온톨로지 (`ontology/`) | 저장소 592개와 문서 17개에서 모은 기법 1,904개, 근거는 커밋 고정 | 완료 |
@@ -65,7 +65,7 @@ tfa doctor --fix                   # 임베딩 모델(google/embeddinggemma-2) �
 
 ## 실측 (RTX 5070 Ti)
 
-- **전체 흐름:** 카트폴 PPO에서 `tfa go --flow native`가 처음부터 끝까지 돌았고, L1·L2·L3 통과, 초당 환경 스텝 19.5k → 335k(17.2배).
+- **전체 흐름:** 카트폴 PPO에서 `tfa go`가 처음부터 끝까지 돌았고, L1·L2·L3 통과, 초당 환경 스텝 19.5k → 335k(17.2배).
 - **fta-prof:** 깊은 측정은 `ncu --set full` 17.7~23.5초 → 5.9~9.5초, 커널 시간 차이 1.8~2.5%, 명령어 수 일치. 타임라인은 nsys보다 약 6배 빠르고 차이 0.01~0.67%. 심어 둔 병목 6종을 모두 찾음.
 - **적대적 검증기:** 계산 건너뛰기, 정답 캐싱, 보이는 시드에만 맞추기, 환경 사이 누수를 모두 잡음.
 - **기반 부품:** 난수 834 GB/s(이론의 93%), 리덕션 811 GB/s(90%), 융합 AdamW 690 GB/s(77%), bf16 행렬곱 101 TFLOP/s, 러너 스텝 6.5 µs·호스트 동기화 0회. 개선할 곳: 큰 융합 MLP(피크의 11%), 큰 배치 PPO 손실(6%).

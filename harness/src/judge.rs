@@ -1,5 +1,5 @@
 use crate::native_cli::{paths, Env};
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::Res;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as J};
@@ -49,6 +49,20 @@ impl Decision {
             Decision::FixCostModel { .. } => "fix_cost_model",
             Decision::Diagnose { .. } => "diagnose",
             Decision::Stop { .. } => "stop",
+        }
+    }
+    pub fn next(&self) -> Vec<String> {
+        match self {
+            Decision::Diagnose { kernel, .. } => vec![
+                format!("fta-prof run --mode deep -- native/run   (stage share and stalls of {kernel})"),
+                "fta-prof check --tool racecheck -- native/run   (memory and race faults)".into(),
+                "tfa native resources   (registers, spills)".into(),
+            ],
+            Decision::Repair { kernels, .. } => vec![format!("tfa card audit   (repair items for {})", kernels.join(", ")), "fta-prof whatif   (rank repairs by predicted gain)".into()],
+            Decision::Replan { .. } => vec!["tfa onto search \"<bottleneck>\"   (fusion, layout or algorithm options)".into(), "tfa contract check".into(), "tfa sol".into()],
+            Decision::ReturnToPlanner { kernel, .. } => vec![format!("tfa onto search \"{kernel}\"   (another algorithm from the menu)"), "tfa sol".into()],
+            Decision::FixCostModel { .. } => vec!["tfa calib show".into(), "tfa sol".into()],
+            Decision::Stop { .. } => vec!["tfa report".into()],
         }
     }
     pub fn reason(&self) -> String {
@@ -260,6 +274,7 @@ pub fn evaluate(project: &Path, gap_path: &Path, model_fixed: bool, append: bool
     }
     let mut out = serde_json::to_value(&d).map_err(|e| e.to_string())?;
     out["candidate"] = line;
+    out["next"] = json!(d.next());
     out["step_us"] = json!(input.step_us);
     out["ideal_us"] = json!(input.ideal_us);
     out["design_us"] = json!(input.design_us);
@@ -342,6 +357,8 @@ mod tests {
             Decision::Diagnose { hypothesis, .. } => assert!(hypothesis.contains("local-memory thrashing")),
             d => panic!("{d:?}"),
         }
+        let n = decide(&i).next();
+        assert!(n.iter().any(|x| x.starts_with("fta-prof run --mode deep")) && n.iter().any(|x| x.starts_with("fta-prof check")));
     }
 
     #[test]
@@ -374,6 +391,7 @@ mod tests {
         let (dec, out) = evaluate(&d, &d.join(".tfa/gap.json"), false, true).unwrap();
         assert!(matches!(dec, Decision::Repair { .. }));
         assert_eq!(out["decision"], "repair");
+        assert!(out["next"][0].as_str().unwrap().starts_with("tfa card audit"));
         let (_, out2) = evaluate(&d, &d.join(".tfa/gap.json"), false, true).unwrap();
         assert_eq!(out2["candidate"]["parent"], 0);
         assert!(d.join(JUDGE_OUT).exists());

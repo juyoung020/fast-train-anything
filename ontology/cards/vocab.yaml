@@ -60,7 +60,7 @@ harness:          # our tooling; `harness:<tool>` = the technique is applied by 
   - {name: tfa_baseline, text: "tfa baseline: one start measurement recording truth, RNG, spec and boundary tensors"}
   - {name: tfa_verify,   text: "tfa verify: adversarial L1-L3 checks, held-out cases, tolerances, status.json"}
   - {name: tfa_bisect,   text: "tfa bisect: flag and module bisection to isolate a failure"}
-  - {name: tfa_report,   text: "tfa report --native: speed, SOL and health reported together"}
+  - {name: tfa_report,   text: "tfa report: speed, SOL and health reported together"}
   - {name: tfa_lint,     text: "tfa native lint: dependency checks (python, frameworks, reference/truth reads)"}
   - {name: tfa_audit,    text: "tfa card audit: end-measurement findings into repair items"}
 

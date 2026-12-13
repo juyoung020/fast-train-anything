@@ -146,6 +146,8 @@ pub enum Mode {
     Final,
     Verify,
     Train,
+    Kbench(String),
+    GraphCheck,
 }
 
 #[derive(Clone, Debug)]
@@ -158,10 +160,12 @@ pub struct Opts {
     pub flags: u64,
     pub replay: Vec<String>,
     pub warm: u64,
+    pub iters: u64,
+    pub cases: usize,
 }
 impl Opts {
         pub fn parse(args: &[String], flags: u64) -> Res<Opts> {
-        let mut o = Opts { mode: Mode::Train, seed: 0, steps: 0, samples: None, log_csv: None, flags, replay: replay_modules(), warm: 20 };
+        let mut o = Opts { mode: Mode::Train, seed: 0, steps: 0, samples: None, log_csv: None, flags, replay: replay_modules(), warm: 20, iters: 20, cases: 4 };
         let mut mode = None;
         let mut i = 0;
         let val = |i: usize| -> Res<&String> { args.get(i + 1).ok_or(Error(format!("{} needs a value", args[i]))) };
@@ -170,6 +174,19 @@ impl Opts {
                 "--fta-final" => mode = Some(Mode::Final),
                 "--fta-verify" => mode = Some(Mode::Verify),
                 "--fta-train" => mode = Some(Mode::Train),
+                "--fta-graph-check" => mode = Some(Mode::GraphCheck),
+                "--fta-kbench" => {
+                    mode = Some(Mode::Kbench(val(i)?.clone()));
+                    i += 1;
+                }
+                "--iters" => {
+                    o.iters = val(i)?.parse().map_err(|_| Error("--iters: not a number".into()))?;
+                    i += 1;
+                }
+                "--cases" => {
+                    o.cases = val(i)?.parse().map_err(|_| Error("--cases: not a number".into()))?;
+                    i += 1;
+                }
                 "--seed" => {
                     o.seed = val(i)?.parse().map_err(|_| Error("--seed: not a number".into()))?;
                     i += 1;
@@ -512,8 +529,17 @@ pub fn main_with<S: Slots>(slots: &S, args: &[String], flags: u64) -> i32 {
             crate::fta_bail!("FTA_DEVICE=cpu: the generated slots are CUDA kernels; run on a GPU");
         }
         let ctx = Ctx::new(dev)?;
-        match o.mode {
+        match &o.mode {
             Mode::Verify => crate::verify_harness::run_verify(ctx, slots, &o),
+            Mode::Kbench(k) => {
+                let mut r = Runner::new(ctx, slots, o.flags, o.seed)?;
+                let dir = std::env::var_os("FTA_VERIFY_IN").map(std::path::PathBuf::from);
+                crate::probe::kbench(&mut r, dir.as_deref(), k, o.iters, o.cases)
+            }
+            Mode::GraphCheck => {
+                let mut r = Runner::new(ctx, slots, o.flags, o.seed)?;
+                crate::probe::graph_check(&mut r, o.iters)
+            }
             Mode::Final => {
                 let mut r = Runner::new(ctx, slots, o.flags, o.seed)?;
                 if !o.replay.is_empty() {

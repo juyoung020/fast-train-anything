@@ -4,7 +4,7 @@ use crate::contract_types::{Contract, Dim, Step};
 use crate::native_cli::{Env, SolArgs};
 use crate::result_types::{Cost, Device, KernelBound, SolReport, Speed};
 use crate::spec_types::Spec;
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::{write_json, Res};
 use serde_json::{json, Value as J};
 use std::collections::BTreeMap;

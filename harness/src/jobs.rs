@@ -1,4 +1,4 @@
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::*;
 use serde_json::{json, Value as J};
 use std::path::{Path, PathBuf};
@@ -150,12 +150,12 @@ pub fn run(project: &Path, name: &str) -> Res<()> {
             break (if st.success() { "pass" } else { "fail" }, st.code());
         }
         if stop_file.exists() {
-            crate::benchx::kill_tree(child.id());
+            crate::util::kill_tree(child.id());
             let _ = child.wait();
             break ("stopped", None);
         }
         if timeout.is_some_and(|t| t0.elapsed() >= t) {
-            crate::benchx::kill_tree(child.id());
+            crate::util::kill_tree(child.id());
             let _ = child.wait();
             break ("timeout", None);
         }
@@ -278,7 +278,7 @@ pub fn stop(project: &Path, name: &str) -> Res<Outcome> {
         }
     }
     if let Some(p) = s["child_pid"].as_u64() {
-        crate::benchx::kill_tree(p as u32);
+        crate::util::kill_tree(p as u32);
     }
     s["state"] = json!("stopped");
     s["ended"] = json!(now_f());

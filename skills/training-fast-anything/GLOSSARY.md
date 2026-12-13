@@ -16,7 +16,7 @@ Each principle, then how FTA applies it.
 3. Code and runnable steps are the documentation; comments go stale and are still trusted. FTA: claims live as runnable steps in `spec/steps/`; lint rule `comment` and the stop hook enforce it.
 4. Nuance leads to slop; design better APIs. When something is ambiguous, ban it and give one safe primitive. FTA: workers use fta-core parts and the generated buffer accessors; raw patterns outside fta-core are lint findings.
 5. Trust pyramid, cheapest and strongest first: codebase design (APIs, architecture) > static analysis (types, lints, compilers, tests) > verification (runtime, formal) > prose (rules, skills) > human review. FTA: enforce in the contract, generator, checks and hooks before writing a rule.
-6. Show verification artifacts. FTA: `tfa report --native` writes `.tfa/report/kernels.svg` (predicted vs measured per kernel) and lists artifacts in `report.json`; SPEC.md `## Measurements` holds the table.
+6. Show verification artifacts. FTA: `tfa report` writes `.tfa/report/kernels.svg` (predicted vs measured per kernel) and lists artifacts in `report.json`; SPEC.md `## Measurements` holds the table.
 7. Agents are strong at tactics, weak at strategy. FTA: the planner and spec-keeper own strategy (the living spec); workers and repairs do tactics.
 8. Best practices become defensive coding, and defensive coding makes the system complex. FTA: check invariants once at the boundary, prove them where cheap, trust them inside; fail loudly.
 9. Plan in proportion to the cost of change. Expected pain = chance it changes × cost to change it. FTA: the planner decides hard-to-change things deeply (buffer layout, state structure, interfaces, module split); slot bodies are cheap to regenerate and get one design line.

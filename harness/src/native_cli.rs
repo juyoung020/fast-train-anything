@@ -303,6 +303,9 @@ pub struct VerifyArgs {
     pub status: PathBuf,
     #[arg(long, default_value = paths::VERIFY)]
     pub out: PathBuf,
+    #[arg(help = "run the L1/L2 cases twice and with a second launch shape (FTA_BLOCK_ALT=1); require bitwise-equal outputs")]
+    #[arg(long)]
+    pub determinism: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -364,14 +367,14 @@ pub struct TrainEqArgs {
 
 
 #[derive(Args, Debug, Clone, Default)]
-#[command(about = "`tfa report --native` inputs (all optional; missing inputs are reported as missing).")]
+#[command(about = "`tfa report` inputs (all optional; missing inputs are reported as missing).")]
 pub struct NativeReportArgs {
     #[arg(long, default_value = paths::REPORT_MD)]
     pub out: PathBuf,
 }
 
 #[derive(Args, Debug, Clone)]
-#[command(about = "`tfa go --flow native`")]
+#[command(about = "`tfa go`")]
 pub struct GoNativeArgs {
     #[arg(help = "reference training command (default: .tfa/flow.json or the project's entry file)")]
     #[arg(long)]

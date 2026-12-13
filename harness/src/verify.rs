@@ -3,7 +3,7 @@ use crate::native_cli::{paths, Env, VerifyArgs};
 use crate::result_types::{self as rt, LayerResult, Mismatch, StagedCase, StagedCases, VerifyDone, VerifyReport};
 use crate::spec_types::Spec;
 use crate::status_types::{CaseStatus, ModuleStatus, Status, WRITER};
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::{now, sha256, Res};
 use serde_json::{json, Value as J};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -1531,11 +1531,23 @@ pub fn verify(env: &Env, a: &VerifyArgs, may_write_status: bool) -> Res<RunResul
 }
 
 pub fn run(env: &Env, a: &VerifyArgs) -> Res<Outcome> {
+    if a.determinism {
+        return crate::determinism::run(env, a);
+    }
     let r = verify(env, a, true)?;
     let v = match r.report.verdict.as_str() {
         "pass" => "pass",
         "staged" => "info",
         _ => "fail",
     };
-    Ok(Outcome::new(v, serde_json::to_value(&r.report).unwrap_or(J::Null), r.text))
+    let mut data = serde_json::to_value(&r.report).unwrap_or(J::Null);
+    let mut text = r.text;
+    if v == "fail" {
+        let next = ["tfa bisect --modules all   (which module diverges first)", "tfa bisect --flags all   (which optimization flag breaks it)"];
+        if let Some(o) = data.as_object_mut() {
+            o.insert("next".into(), serde_json::json!(next));
+        }
+        text.push_str(&format!("\nnext: {}", next.join("; ")));
+    }
+    Ok(Outcome::new(v, data, text))
 }

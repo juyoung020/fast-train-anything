@@ -377,9 +377,8 @@ pub fn analyze_path(path: &Path, opt: &Options) -> Result<Report, String> {
     Ok(rep)
 }
 
-fn analyze_bytes(bytes: &[u8], path: &Path, opt: &Options) -> Result<Report, String> {
+fn images_of(bytes: &[u8], path: &Path, warnings: &mut Vec<String>) -> Vec<fatbin::Image> {
     let mut images = fatbin::extract(bytes);
-    let mut warnings = Vec::new();
     if images.iter().any(|i| i.compressed) || images.is_empty() {
         match cuobjdump_extract(path) {
             Ok(x) => { images.retain(|i| !i.compressed); if images.is_empty() { images = x; } else {
@@ -387,10 +386,26 @@ fn analyze_bytes(bytes: &[u8], path: &Path, opt: &Options) -> Result<Report, Str
             Err(e) => { warnings.push(format!("compressed/absent cubins and fallback failed: {e}")); images.retain(|i| !i.compressed); }
         }
     }
+    images
+}
+
+fn pick_arch(images: &[fatbin::Image], target_sm: Option<u32>) -> Option<u32> {
     let archs: Vec<u32> = images.iter().map(|i| i.arch).collect();
-    let sass_arch = opt.target_sm
-        .and_then(|t| archs.iter().copied().filter(|&a| a <= t).max())
-        .or_else(|| archs.iter().copied().max());
+    target_sm.and_then(|t| archs.iter().copied().filter(|&a| a <= t).max()).or_else(|| archs.iter().copied().max())
+}
+
+pub fn sass_listings(path: &Path, target_sm: Option<u32>) -> Result<Vec<(u32, String)>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut warnings = Vec::new();
+    let images = images_of(&bytes, path, &mut warnings);
+    let arch = pick_arch(&images, target_sm).ok_or_else(|| format!("no cubin in {} {}", path.display(), warnings.join("; ")))?;
+    images.iter().filter(|i| i.arch == arch).map(|i| nvdisasm(&i.data).map(|t| (i.arch, t))).collect()
+}
+
+fn analyze_bytes(bytes: &[u8], path: &Path, opt: &Options) -> Result<Report, String> {
+    let mut warnings = Vec::new();
+    let images = images_of(bytes, path, &mut warnings);
+    let sass_arch = pick_arch(&images, opt.target_sm);
     let results: Vec<Result<CubinReport, String>> = std::thread::scope(|s| {
         let hs: Vec<_> = images.iter().map(|img| s.spawn(move || {
             let want = opt.sass && (opt.sass_all || Some(img.arch) == sass_arch);

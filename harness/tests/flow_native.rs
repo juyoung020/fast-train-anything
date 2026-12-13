@@ -176,7 +176,7 @@ impl P {
     fn findings(&self, n: usize, f: J) {
         w(&self.dir.join(format!(".tfa_test/findings_{n}.json")), &f.to_string());
     }
-    fn go(&self, max_repairs: usize) -> (tfa::unit::Outcome, J) {
+    fn go(&self, max_repairs: usize) -> (tfa::util::Outcome, J) {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let env = Env { project: self.dir.clone(), root: Some(root), json: false };
         let a = GoNativeArgs { entry: None, cpu: true, agents: format!("stub:{}", self.stub.display()), max_parallel: 4, max_repairs, speed_repairs: max_repairs };

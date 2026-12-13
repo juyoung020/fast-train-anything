@@ -2,7 +2,7 @@ use crate::contract_types::{Contract, FlagClass};
 use crate::native_cli::{paths, Env, TrainEqArgs};
 use crate::result_types::{self as rt, EqSide, TrainEq};
 use crate::spec_types::Spec;
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::Res;
 use serde_json::Value as J;
 use std::path::{Path, PathBuf};

@@ -1,0 +1,431 @@
+version: 1
+roles: [planner, spec, worker, repair, maintainer]
+max_core_per_role: 10
+tools:
+  - tool: tfa_go
+    cli: tfa go
+    tier: core
+    roles: [planner]
+    when_to_use: Use when starting or resuming the whole native rebuild; try tfa_judge first when a flow is already running and only the next step is unclear.
+    upstream_trigger: user request
+    desc: Run the whole native rebuild on the project without questions - doctor, baseline, sol, design, generate, parallel module agents, final measurement, verify, audit, judge, repair, train-eq, report. Progress in .tfa/flow.json.
+  - tool: tfa_baseline
+    cli: tfa baseline
+    tier: core
+    roles: [spec]
+    when_to_use: Use when .tfa/baseline/ is missing or the reference changed; try reading .tfa/baseline/speed.json first, the start measurement runs once.
+    upstream_trigger: "doctor: pass"
+    desc: The one start measurement - fta-prof runs the reference training command once under the recording shim. Writes .tfa/baseline/{prof/, spec.yaml, truth/, truth_lowp/, heldout/, rng/, speed.json, horizon.json}.
+  - tool: tfa_sol
+    cli: tfa sol
+    tier: core
+    roles: [planner]
+    when_to_use: Use when you need the speed-of-light bound per step or per kernel; try reading .tfa/sol.json first if spec and contract are unchanged.
+    upstream_trigger: "baseline: pass; contract check: pass"
+    desc: Speed-of-light bound from spec.yaml and the contract - FLOPs/bytes per step and env step, device peaks, waves, tail, co-residency, calibrated and raw predictions, max speedup. Writes .tfa/sol.json.
+  - tool: tfa_judge
+    cli: tfa judge
+    tier: core
+    roles: [planner]
+    when_to_use: Use when an end measurement exists and you must pick the next action; try reading .tfa/judge.json first if nothing was measured since.
+    upstream_trigger: "verify: pass after final measurement"
+    desc: Judge decision from the end measurement - stop, replan, repair, return to planner, fix the cost model or diagnose; each verdict carries next pointers. Writes .tfa/judge.json and appends .tfa/candidates.jsonl.
+  - tool: tfa_calib
+    cli: tfa calib show
+    tier: core
+    roles: [planner]
+    when_to_use: Use when a prediction miss is reported or before trusting a sol prediction on this GPU; try tfa_sol first, it already shows calibrated values.
+    upstream_trigger: "judge: FixCostModel"
+    desc: Calibration memory per GPU and kernel class - measured over raw predicted, geometric mean.
+  - tool: tfa_onto_search
+    cli: tfa onto search
+    tier: core
+    roles: [planner, spec, repair]
+    when_to_use: Use when you need techniques for a bottleneck, kernel or idea; try the slot file's technique menu or tfa_card first.
+    upstream_trigger: "card audit: repair item; judge: Replan"
+    desc: Semantic search over the technique ontology and its commit-pinned evidence (exact id/path first, then EmbeddingGemma 2 dense); one row per technique, rejected placements hidden.
+  - tool: tfa_contract_check
+    cli: tfa contract check
+    tier: core
+    roles: [planner]
+    when_to_use: Use when native/contract.yaml was written or edited; nothing cheaper checks buffer ownership and ordering.
+    upstream_trigger: "contract written"
+    desc: Check native/contract.yaml - one owner per buffer, every read written earlier or persistent, cross-stream reads guarded by an event, flag technique ids exist, module file sets disjoint, measured resources match declared ones.
+  - tool: tfa_verify
+    cli: tfa verify
+    tier: core
+    roles: [planner, worker, repair]
+    when_to_use: Use when native code changed; try tfa verify --module <m> --fast first, the full L1-L3 run is slower; determinism=true reruns and compares bitwise when a race is suspected.
+    upstream_trigger: "build: pass"
+    desc: The gate. stage=true writes verify_in/ for the native binary; otherwise compares verify_out/ with truth - L1 per-module cases, L2 trajectory then distributions, L3 statistics. Updates native/status.json; a failure names the owner file, the reproduce command and next pointers.
+  - tool: tfa_contract_request
+    cli: tfa contract request
+    tier: core
+    roles: [spec, worker, repair]
+    when_to_use: Use when the contract blocks you; try tfa_spec_ask first if the gap is a missing spec detail rather than a contract change.
+    upstream_trigger: "contract check: fail; worker blocked"
+    desc: Record a contract change you need in SPEC.md as a new open CR instead of deviating from the contract.
+  - tool: tfa_spec_ask
+    cli: tfa spec ask
+    tier: core
+    roles: [spec, worker]
+    when_to_use: Use when a spec detail is missing; try reading spec.yaml and SPEC.md first.
+    upstream_trigger: "worker blocked on spec"
+    desc: Ask for a missing detail of the computation spec (module agents never see the reference); answered by the analysis role as a new spec.yaml entry, never as code.
+  - tool: tfa_spec_check
+    cli: tfa spec check
+    tier: core
+    roles: [spec]
+    when_to_use: Use when SPEC.md or spec/steps changed; nothing cheaper runs the step programs.
+    upstream_trigger: "SPEC.md edited"
+    desc: Run every spec/steps program and check that each [claim] in SPEC.md names an existing step.
+  - tool: tfa_glossary_check
+    cli: tfa glossary check
+    tier: core
+    roles: [spec]
+    when_to_use: Use when the contract, SPEC.md or spec.d changed wording; try tfa_spec_check first for structural problems.
+    upstream_trigger: "SPEC.md edited"
+    desc: Flag Avoid words (FTA GLOSSARY.md and the SPEC.md glossary) in the contract, SPEC.md and spec.d/.
+  - tool: tfa_explain
+    cli: tfa explain
+    tier: core
+    roles: [spec]
+    when_to_use: Use when one technique id needs detail; try tfa_onto_search first to find the id.
+    upstream_trigger: "onto search: hit"
+    desc: Compact (under 4 KB) explanation of one technique - effect, training use, pitfalls, evidence.
+  - tool: tfa_card
+    cli: tfa card
+    tier: on_demand
+    roles: [planner, worker]
+    when_to_use: Use when designing a module and you need its technique checklist; try the slot file's menu first.
+    upstream_trigger: "native new: slot generated"
+    desc: Print one native-rebuild module card (sim|obs|policy|algo|runner|datapath|verify|v2|none); only techniques still to apply unless all=true.
+  - tool: tfa_card_audit
+    cli: tfa card audit
+    tier: on_demand
+    roles: [planner, repair]
+    when_to_use: Use when the end measurement exists and repair items are needed; try reading .tfa/audit.json first.
+    upstream_trigger: "judge: Repair"
+    desc: Turn the end measurement into repair items per owning module - each fta-prof finding with its kernel, slot kind, SOL values and a technique menu. Writes .tfa/audit.json.
+  - tool: tfa_bisect
+    cli: tfa bisect
+    tier: on_demand
+    roles: [planner, repair]
+    when_to_use: Use when tfa verify fails and the owner is unclear; try the owner file named in the verify failure first.
+    upstream_trigger: "verify: fail"
+    desc: Isolate a verification failure - flags bisects FTA_OFF to the minimal failing flag set; modules replays recorded boundary tensors to find the failing module. Writes .tfa/bisect.json.
+  - tool: tfa_train_eq
+    cli: tfa train-eq
+    tier: on_demand
+    roles: [planner]
+    when_to_use: Use when L1-L3 pass and training-outcome equivalence is still open; try tfa_job_status first if a run was started.
+    upstream_trigger: "verify: pass"
+    desc: L4 training-outcome equivalence - native vs reference over seeds, same-samples non-inferiority and same-wall-clock comparison. background=true detaches. Writes .tfa/train_eq.json.
+  - tool: tfa_native_new
+    cli: tfa native new
+    tier: on_demand
+    roles: [planner]
+    when_to_use: Use when the contract passed tfa_contract_check and native/ must be generated or regenerated; try tfa_contract_check first.
+    upstream_trigger: "contract check: pass"
+    desc: Generate native/ from spec and contract - vendored fta-core, contract_gen.rs/.cuh, the graph-capturing runner, one kernel file per slot with its technique menu, per-slot L1 tests, native/run, native/status.json.
+  - tool: tfa_native_lint
+    cli: tfa native lint
+    tier: on_demand
+    roles: [planner, worker, repair]
+    when_to_use: Use when native/ changed its dependencies or build files; try cargo build first for plain errors.
+    upstream_trigger: "build: pass"
+    desc: Check native/ for dependence only - spawning python, linking or importing a framework or external engine, reading the reference or the truth directories. Writes .tfa/lint.json.
+  - tool: tfa_kbench
+    cli: tfa kbench
+    tier: on_demand
+    roles: [worker, repair, planner]
+    when_to_use: Use when one kernel's speed after a repair is in question; try the judge's per-kernel gap first, the whole-program measurement hides small kernel moves.
+    upstream_trigger: "judge: Repair; card audit: repair item"
+    desc: One kernel of the native program on its recorded L1 cases - CUDA events, L2 flush, median us, achieved GB/s and GFLOP/s, ratio to its design bound in .tfa/sol.json. Writes .tfa/kbench.json.
+  - tool: tfa_native_graph_check
+    cli: tfa native graph-check
+    tier: on_demand
+    roles: [planner, repair]
+    when_to_use: Use when the step time is far above the sol bound with idle gaps or a host sync is suspected; try fta_prof_run timeline first.
+    upstream_trigger: "judge: Diagnose"
+    desc: Capture the step as a CUDA graph and assert zero host syncs and allocations inside it and graph replay equal to the eager step.
+  - tool: tfa_native_mem_audit
+    cli: tfa native mem-audit
+    tier: on_demand
+    roles: [planner, repair]
+    when_to_use: Use when scaling the env count, on OOM, or when streams do not overlap as sol predicts; try tfa_contract_check resources first.
+    upstream_trigger: "judge: Diagnose; contract check: resources"
+    desc: Peak VRAM at the target env count vs device memory, 128-byte alignment of every buffer and SoA stride, measured stream overlap vs sol co_resident.
+  - tool: tfa_native_resources
+    cli: tfa native resources
+    tier: on_demand
+    roles: [planner, repair]
+    when_to_use: Use when a kernel spills or occupancy is in doubt; try fta_prof_run findings first.
+    upstream_trigger: "build: pass; judge: Repair"
+    desc: Registers, stack, spills and shared memory per kernel from nvcc -Xptxas -v. Writes .tfa/native/resources.json.
+  - tool: tfa_report
+    cli: tfa report
+    tier: on_demand
+    roles: [planner]
+    when_to_use: Use when the flow ends or a summary is needed; try reading .tfa/flow.json first for progress only.
+    upstream_trigger: "judge: Stop"
+    desc: The native-rebuild report (.tfa/REPORT.md and report.json) - start vs end env-steps/s, percent of speed-of-light, per-kernel SOL table, lines added and removed, L1-L3 and L4 status, flags left off, build and run instructions.
+  - tool: tfa_doctor
+    cli: tfa doctor
+    tier: on_demand
+    roles: [planner]
+    when_to_use: Use when a tool fails for an environment reason; tfa_go already runs it at start.
+    upstream_trigger: "any: environment error"
+    desc: Check toolchain, CUDA, driver, GPU counter permission, TdrDelay, fta-prof and injection libraries, the embedding model, MCP registration and whether another job holds the GPU; each failed check carries its fix.
+  - tool: tfa_job_start
+    cli: tfa job start
+    tier: on_demand
+    roles: [planner]
+    when_to_use: Use when a check runs longer than a minute; try background=true on the tool itself first.
+    upstream_trigger: "long check needed"
+    desc: Start a long check (L4 training-outcome run, long training or eval command) detached; returns at once.
+  - tool: tfa_job_status
+    cli: tfa job status
+    tier: on_demand
+    roles: [planner]
+    when_to_use: Use when a background job was started; nothing cheaper reports its state.
+    upstream_trigger: "job start: started"
+    desc: Poll a background job - state starting|running|pass|fail|timeout|stopped|lost, elapsed, exit code, result, log tail; no name lists jobs.
+  - tool: tfa_job_stop
+    cli: tfa job stop
+    tier: on_demand
+    roles: [planner]
+    when_to_use: Use when a background job must end early; try tfa_job_status first to see whether it already ended.
+    upstream_trigger: "job status: running"
+    desc: Kill a background job's process tree and mark it stopped.
+  - tool: tfa_result
+    cli: "mcp: tfa_result"
+    tier: on_demand
+    roles: [planner, spec]
+    when_to_use: Use when a tool result says delivery; nothing cheaper returns the rest of a paged result.
+    upstream_trigger: "any: delivery"
+    desc: Page through a tfa result larger than 32 KB.
+  - tool: tfa_card_coverage
+    cli: tfa card coverage
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when ontology cards or placements changed; try tfa onto update, which runs it as a gate.
+    upstream_trigger: "ontology edited"
+    desc: Fail if any technique id is missing from the cards; with placement also check technique placement.
+  - tool: tfa_card_build
+    cli: tfa card build
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when TECHNIQUES.md changed; try tfa onto update, which rebuilds cards.
+    upstream_trigger: "ontology edited"
+    desc: Regenerate ontology/cards from the ontology.
+  - tool: tfa_onto_index
+    cli: tfa onto index
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when onto search reports a missing or stale index; try tfa onto update, which re-indexes.
+    upstream_trigger: "onto search: no index"
+    desc: Embed every ontology chunk into ontology/search/embeddings.bin; only changed chunks are re-embedded.
+  - tool: tfa_onto_update
+    cli: tfa onto update
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when adding or refreshing ontology sources; nothing cheaper fetches, merges and gates in one step.
+    upstream_trigger: "new source repository"
+    desc: Add or refresh sources - fetch at a pinned commit, write an agent work packet, then check evidence, merge, build, place, re-index and gate; failures roll the ontology back.
+  - tool: tfa_onto_eval
+    cli: tfa onto eval
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when search ranking changed; try tfa onto update, which runs it as a gate.
+    upstream_trigger: "onto index: rebuilt"
+    desc: Search quality on a labeled query set.
+  - tool: tfa_onto_place
+    cli: tfa onto place
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when fta-core parts or owner vetoes changed; try tfa onto update, which runs it.
+    upstream_trigger: "fta-core parts changed"
+    desc: Reconcile placements with what fta-core parts embed, owner vetoes and the cards.
+  - tool: tfa_validate
+    cli: tfa validate
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when ontology repo records changed; try tfa onto update, which validates.
+    upstream_trigger: "ontology edited"
+    desc: Check every ontology/repos/*.yaml against SCHEMA and vocab, and coverage of work/all_repos.txt.
+  - tool: tfa_build
+    cli: tfa build
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when ontology records changed; try tfa onto update, which builds.
+    upstream_trigger: "validate: pass"
+    desc: Aggregate records into ontology/techniques/, ontology/index.json and docs.
+  - tool: tfa_check_evidence
+    cli: tfa check-evidence
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when evidence paths may have moved; try tfa onto update, which checks evidence.
+    upstream_trigger: "ontology edited"
+    desc: Confirm every evidence path exists at the recorded commit (gh api, cached).
+  - tool: tfa_selftest
+    cli: tfa selftest
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when a checker or this registry changed; nothing cheaper proves the checkers catch planted faults.
+    upstream_trigger: "harness changed"
+    desc: Plant wrong native builds and registry faults and confirm the checkers catch them.
+  - tool: tfa_eval
+    cli: tfa eval
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when the skill or tools changed and need measuring over reference projects; try tfa selftest first.
+    upstream_trigger: "release"
+    desc: Skill evaluation - run the native flow on every project in evals/projects; report compares runs and rolls up .tfa/tool_usage.jsonl per tool.
+  - tool: tfa_bootstrap
+    cli: tfa bootstrap
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when a repository is used for the first time; tfa go runs it.
+    upstream_trigger: "first use"
+    desc: First use in a repository - SPEC.md, spec/steps, project glossary, no-comments lint (idempotent).
+  - tool: tfa_setup
+    cli: tfa setup
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when the MCP server is not registered; try tfa doctor first, it reports registration.
+    upstream_trigger: "doctor: mcp not registered"
+    desc: Register the MCP server with Claude Code and Codex.
+  - tool: tfa_mcp
+    cli: tfa mcp
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when starting the MCP server for a role; the plugin manifest starts it.
+    upstream_trigger: "plugin start"
+    desc: Stdio MCP server listing the core tools of one role (planner default, spec).
+  - tool: tfa_hook
+    cli: tfa hook
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when the plugin hooks call in; never called by agents.
+    upstream_trigger: "hooks.json"
+    desc: Plugin hook entry - pre-tool-use and stop.
+  - tool: fta_prof_run
+    cli: fta-prof run
+    tier: core
+    roles: [planner]
+    when_to_use: Use when you need the measured profile of the native binary; try reading the last .tfa/final/prof summary first if nothing changed.
+    upstream_trigger: "verify: pass"
+    desc: Bounded profile run of a command - kernels, timeline, findings.
+  - tool: fta_prof_diff
+    cli: fta-prof diff
+    tier: core
+    roles: [planner, repair]
+    when_to_use: Use when comparing two measurements for a significant change; try the judge verdict first.
+    upstream_trigger: "repair round: measured"
+    desc: Significance-tested comparison of two profile runs.
+  - tool: fta_prof_check
+    cli: fta-prof check
+    tier: on_demand
+    roles: [planner, repair]
+    when_to_use: Use when judge says Diagnose or verify fails nondeterministically; try tfa verify --module first.
+    upstream_trigger: "judge: Diagnose"
+    desc: Compute Sanitizer and FTA checks on the native binary - memcheck, initcheck, racecheck (shared and global-memory races), synccheck, nan (NaN/Inf origin - first kernel, buffer and index).
+  - tool: fta_prof_disasm
+    cli: fta-prof disasm
+    tier: core
+    roles: [planner, repair]
+    when_to_use: Use when a deep run shows a hot kernel and you need the SASS-level cause (long scoreboard, local memory, bank conflict, fp64); try fta_prof_run --mode deep stage_share first.
+    upstream_trigger: "judge: Diagnose; fta-prof run: deep"
+    desc: Map hot PCs of a kernel to SASS/PTX with stall reasons - long scoreboard, local memory, bank conflicts, fp64 and division, divergence; also static inspection of a binary.
+  - tool: fta_prof_query
+    cli: fta-prof query
+    tier: on_demand
+    roles: [planner, repair]
+    when_to_use: Use when a profile is recorded and a specific kernel or range is needed; try the fta_prof_run summary first.
+    upstream_trigger: "fta-prof run: done"
+    desc: Query a recorded profile by kernel, range or metric.
+  - tool: fta_prof_whatif
+    cli: fta-prof whatif
+    tier: on_demand
+    roles: [planner]
+    when_to_use: Use when ranking candidate repairs by predicted gain; try tfa_sol gap rows first.
+    upstream_trigger: "judge: Repair"
+    desc: Predict the end-to-end effect of speeding up chosen kernels.
+  - tool: fta_prof_roofline
+    cli: fta-prof roofline
+    tier: on_demand
+    roles: [planner, repair]
+    when_to_use: Use when a kernel's bound type is unclear; try tfa_sol per-kernel rows first.
+    upstream_trigger: "card audit: repair item"
+    desc: Roofline position per kernel from a recorded profile.
+  - tool: fta_prof_result
+    cli: fta-prof result
+    tier: core
+    roles: [repair]
+    when_to_use: Use when an fta-prof result was paged; nothing cheaper returns the rest.
+    upstream_trigger: "fta-prof: delivery"
+    desc: Page through a large fta-prof result.
+  - tool: fta_prof_otlp
+    cli: fta-prof otlp
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when exporting to external observability; agents never need it.
+    upstream_trigger: none
+    desc: Export a profile as OTLP.
+  - tool: fta_prof_launch
+    cli: fta-prof launch
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when profiling a long-running production process; try fta-prof run first.
+    upstream_trigger: none
+    desc: Launch a long-running process under the profiler.
+  - tool: fta_prof_attach
+    cli: fta-prof attach
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when attaching to an already running process; try fta-prof run first.
+    upstream_trigger: none
+    desc: Attach the profiler to a running process.
+  - tool: fta_prof_daemon
+    cli: fta-prof daemon
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when continuous long-run monitoring is needed; try fta-prof run first.
+    upstream_trigger: none
+    desc: Background profiling daemon.
+  - tool: fta_prof_trigger
+    cli: fta-prof trigger
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when a daemon-attached capture must be triggered; try fta-prof run first.
+    upstream_trigger: none
+    desc: Trigger a capture in a running daemon.
+  - tool: fta_prof_symbolize
+    cli: fta-prof symbolize
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when debugging symbolization; fta-prof run already symbolizes.
+    upstream_trigger: none
+    desc: Symbolize raw addresses.
+  - tool: fta_prof_findings
+    cli: fta-prof findings
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when the raw findings list is needed outside a run; try fta-prof run summary or tfa card audit first.
+    upstream_trigger: none
+    desc: List findings of a recorded profile.
+  - tool: fta_prof_report
+    cli: fta-prof report
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when a standalone profile report file is needed; try tfa report first.
+    upstream_trigger: none
+    desc: Write a profile report.
+  - tool: fta_prof_flame
+    cli: fta-prof flame
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when a flame graph file is needed for a human; try fta-prof query or deep stage_share first.
+    upstream_trigger: none
+    desc: Write a flame graph.

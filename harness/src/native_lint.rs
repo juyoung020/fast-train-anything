@@ -1,6 +1,6 @@
 use crate::audit_types::{Lint, LintHit, PassFail};
 use crate::native_cli::{Env, NativeLintArgs};
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::Res;
 use regex::Regex;
 use serde_json::json;

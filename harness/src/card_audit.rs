@@ -2,7 +2,7 @@ use crate::audit_types::{Audit, AuditItem, AuditVerdict, SolCell};
 use crate::card_coverage::{fta_prof_mapping, load_all};
 use crate::native_cli::{paths, CardAuditArgs, Env};
 use crate::placement_types::{Place, Placement};
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::Res;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};

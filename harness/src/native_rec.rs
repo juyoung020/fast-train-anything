@@ -2,7 +2,7 @@
 use crate::native_cli::{BaselineArgs, Env};
 use crate::result_types::save;
 use crate::spec_types::{Invariant, RngSite, Spec, StepFn, TensorSpec};
-use crate::unit::Outcome;
+use crate::util::Outcome;
 use crate::util::{shell_split, which, Res};
 use crate::verify::st;
 use gimli::{AttributeValue, EndianSlice, LittleEndian, Reader, UnwindSection};
@@ -1015,10 +1015,6 @@ fn mask(ts: &mut st::Tensors, m: &BTreeMap<String, BTreeSet<usize>>) {
     }
 }
 
-fn call_of(name: &str) -> Option<(String, u64)> {
-    let (n, c) = name.rsplit_once('@')?;
-    Some((n.to_string(), c.parse().ok()?))
-}
 
 
 fn fail(what: &str, hint: &str, data: J) -> Outcome {

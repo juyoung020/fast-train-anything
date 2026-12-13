@@ -17,7 +17,7 @@ fn manifests_match_cargo_version() {
     assert!(root.join("commands/tfa.md").exists());
     let skill = std::fs::read_to_string(root.join("skills/training-fast-anything/SKILL.md")).unwrap();
     assert!(skill.starts_with("---\nname: training-fast-anything"));
-    for step in ["doctor", "baseline", "sol", "contract check", "native new", "verify", "report --native"] {
+    for step in ["doctor", "baseline", "sol", "contract check", "native new", "verify", "report"] {
         assert!(skill.contains(step), "SKILL.md flow misses {step}");
     }
 }

@@ -166,7 +166,7 @@ pub fn reconcile(root: &Path, vocab: &Vocab, placement_dir: &Path, parts_dir: &P
     Ok(r)
 }
 
-pub fn run(root: &Path, write: bool) -> Res<crate::unit::Outcome> {
+pub fn run(root: &Path, write: bool) -> Res<crate::util::Outcome> {
     let vocab = Vocab::load(&root.join(crate::native_cli::paths::VOCAB))?;
     let r = reconcile(root, &vocab, &root.join(crate::native_cli::paths::PLACEMENT), &root.join("native/fta-core/parts"), write)?;
     let mut t = format!(
@@ -186,5 +186,5 @@ pub fn run(root: &Path, write: bool) -> Res<crate::unit::Outcome> {
         t += &format!("wrote {} and {BACKLOG_REL}\n", r.files_written.join(", "));
     }
     let v = if r.unplaced.is_empty() { "pass" } else { "fail" };
-    Ok(crate::unit::Outcome::new(v, serde_json::json!(r), t))
+    Ok(crate::util::Outcome::new(v, serde_json::json!(r), t))
 }
