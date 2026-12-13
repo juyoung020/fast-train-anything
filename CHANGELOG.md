@@ -6,10 +6,16 @@
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-14
+
 ### Added
+- 하한 계산에 연산 지연 반영: 탐침이 의존 FMA(f32·f64)·exp·셔플·공유 메모리 읽기 지연을 GPU별로 재고, 이상 하한은 단계마다 '동기화 + max(축소 사슬 지연, 일 ÷ 최고 성능)'의 합으로 계산(cartpole3: 19.8 → 49.5 µs). 실측이 하한보다 빠르면 `bound_broken`으로 하한 모델 오류 표시
 - 구조 점검표 `tfa native structure` (MCP `tfa_native_structure`): 커널마다 스텝당 실행 수, 그리드 × 블록, 웨이브, 이론·실제 점유율, 정적·동적 공유 메모리와 실제 사용량(wavefront), 레지스터, 로컬 메모리, DRAM 실측 ÷ 필요량, 다른 커널이 읽는 전역 메모리 바이트, 스텝 중 호스트 복사·동기화를 한 표로, P4·B1/B3·B5·P5 판정 표시. REPORT.md·report.html 맨 앞, 수리 항목에도 들어감. `--prof`로 예전 실행도 다시 계산
 - 측정기에 정적 공유 메모리, L1·L2 적중률 추가
 - `tfa go`: 수리 2라운드 뒤에도 검증 실패가 소수점까지 똑같으면 수리를 멈추고 하네스·truth 대응을 의심하라고 끝냄 (`same_failure`, preflight `p1_same_failure_stops`) — 카트폴 재실증에서 FTA 버그로 3라운드를 헛쓴 문제
+
+### Removed
+- `tfa doctor`의 nsys 점검 (FTA는 nsys를 쓰지 않음, 측정은 fta-prof)
 
 ### Fixed
 - L3 분포 검사 판정: 네이티브와 기준 시드 거리의 '중앙값' 대신 '가장 가까운 시드' 거리로 비교. 시드 3개일 때 맞는 빌드를 틀렸다고 하는 비율이 높던 것(cartpole3 0.0925 대 0.0921 탈락)을 약 5% 순위 검정으로 고침
@@ -277,7 +283,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.2...HEAD
+[0.12.2]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.10.0...v0.11.0

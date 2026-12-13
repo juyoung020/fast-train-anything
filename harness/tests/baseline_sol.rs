@@ -180,7 +180,7 @@ fn sol_latency_cached_and_overridable() {
     let f = tfa::sol::latency_file(&cache, "NVIDIA GeForce RTX 5070 Ti");
     assert!(f.ends_with("latency/NVIDIA_GeForce_RTX_5070_Ti.json"));
     std::fs::create_dir_all(f.parent().unwrap()).unwrap();
-    std::fs::write(&f, r#"{"graph_node_us": 0.5, "grid_sync_us": 0.45, "block_stage_us": 0.03, "source": "measured"}"#).unwrap();
+    std::fs::write(&f, r#"{"graph_node_us": 0.5, "grid_sync_us": 0.45, "block_stage_us": 0.03, "fma_f32_ns": 1.4, "fma_f64_ns": 17.0, "ex2_ns": 6.1, "shfl_ns": 9.9, "lds_ns": 9.5, "source": "measured"}"#).unwrap();
     let v = tfa::sol::latency_with(&cache, "NVIDIA GeForce RTX 5070 Ti", false).unwrap();
     assert_eq!(v["source"], "cached");
     let mut ce = tfa::sol::Ceil::default();
@@ -255,4 +255,26 @@ fn sol_design_never_below_ideal() {
         }
     }
     assert_eq!(n, 4 * 3 * 3 * 4);
+}
+
+#[test]
+fn ideal_counts_reduction_chains_at_measured_latency() {
+    let spec = tfa::spec_types::Spec::load(&fixture().join("spec.yaml")).unwrap();
+    let base = tfa::sol::Ceil { dram_gbs: 749.5, fp32_tflops: 46.06, bf16_tflops: 92.2, launch_us: 0.639, stage_us: 0.447, block_stage_us: 0.0306, ..Default::default() };
+    let mut notes = vec![];
+    let with = |fma: f64, shfl: f64, ex2: f64| {
+        let mut ce = base.clone();
+        ce.latency = serde_json::json!({"fma_f32_ns": fma, "shfl_ns": shfl, "ex2_ns": ex2});
+        tfa::sol::ideal(&spec, &ce, &mut vec![])
+    };
+    let assumed = tfa::sol::ideal(&spec, &base, &mut notes);
+    assert!(notes.iter().any(|n| n.contains("dependent-op latencies not measured")), "{notes:?}");
+    let fast = with(1.0, 5.0, 5.0);
+    let slow = with(2.0, 20.0, 10.0);
+    let us = |v: &serde_json::Value| v["terms_us"]["stages"].as_f64().unwrap();
+    let barrier_only = (base.launch_us + fast["stages"].as_f64().unwrap() * base.block_stage_us) * 1.0;
+    assert!(us(&fast) > barrier_only, "chains add to the barriers: {} vs {barrier_only}", us(&fast));
+    assert!(us(&slow) > us(&fast), "slower ops give a larger bound");
+    assert_eq!(slow["op_latency_ns"]["shfl"].as_f64().unwrap(), 20.0);
+    assert!(us(&assumed) > 0.0);
 }

@@ -148,6 +148,11 @@ fn q5_glossary_coined_planner() {
 }
 
 #[test]
+fn p1_same_failure_stops() {
+    case("p1_same_failure_stops");
+}
+
+#[test]
 fn every_case_has_a_test_and_fixtures() {
     let src = std::fs::read_to_string(file!()).unwrap();
     for (id, _, _) in tfa::preflight::CASES {

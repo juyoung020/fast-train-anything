@@ -1033,7 +1033,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let rd = self.p(&format!(".tfa/final/rounds/r{round}"));
             match crate::gap::write(&self.env.project, &rd.join("prof"), s.step_median_us, &rd.join("gap.json"), &run_id, round) {
                 Ok(g) => {
-                    self.event(json!({"gap": {"round": round, "step_us": g["step_us"], "design_us": g["design_us"], "x_over_design": g["x_over_design"], "kernel_sum_us": g["kernel_sum_us"], "idle_us": g["idle_us"]}}));
+                    self.event(json!({"gap": {"round": round, "step_us": g["step_us"], "design_us": g["design_us"], "x_over_design": g["x_over_design"], "kernel_sum_us": g["kernel_sum_us"], "idle_us": g["idle_us"], "bound_broken": g["bound_broken"]}}));
                     let (ks, st) = (g["kernel_sum_us"].as_f64().unwrap_or(0.0), g["step_us"].as_f64().unwrap_or(0.0));
                     if !self.a.cpu && st > 0.0 && ks < 0.5 * st {
                         self.fail(&format!("round {round}: kernels in the contract cover {:.0}% of the {st:.1} us step (< 50%); the measurement is unattributed", 100.0 * ks / st));

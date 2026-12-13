@@ -308,6 +308,7 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
     json!({
         "step_us": step_us, "design_us": design_us, "ideal_us": ideal_us,
         "x_over_design": if design_us > 0.0 { step_us / design_us } else { 0.0 },
+        "bound_broken": (step_us > 0.0 && step_us < ideal_us).then(|| format!("measured {step_us:.1} us/step is below the ideal bound {ideal_us:.1} us: the bound model overstates a term (tfa sol ideal.terms_us) and must be corrected before it ranks anything")),
         "kernel_sum_us": kernel_sum, "unattributed_kernel_us": unowned_us / n_steps, "idle_us": idle,
         "steps_in_trace": n_steps,
         "step": {"classes": step_class, "eager_launches_per_step": eager, "graph_launches": g["launches"], "kernels_per_graph_launch": g["avg_kernels_per_launch"],

@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 pub const LAUNCH_US: f64 = 2.0;
 pub const STAGE_US: f64 = 0.1;
 pub const BLOCK_STAGE_US: f64 = 0.03;
+pub const FMA_NS: f64 = 1.6;
+pub const SHFL_NS: f64 = 8.0;
+pub const EX2_NS: f64 = 8.0;
 pub const L2_OVER_DRAM: f64 = 2.5;
 
 pub fn cache_dir() -> std::path::PathBuf {
@@ -31,7 +34,7 @@ pub fn latency_with(cache: &std::path::Path, gpu: &str, force: bool) -> Res<J> {
     let f = latency_file(cache, gpu);
     if !force {
         if let Some(mut v) = std::fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str::<J>(&t).ok()) {
-            if v["graph_node_us"].as_f64().is_some() && v["grid_sync_us"].as_f64().is_some() {
+            if v["graph_node_us"].as_f64().is_some() && v["grid_sync_us"].as_f64().is_some() && probe::CHAIN.iter().all(|(k, _)| v[*k].as_f64().is_some()) {
                 v["source"] = json!("cached");
                 return Ok(v);
             }
@@ -314,27 +317,49 @@ pub fn ideal(spec: &Spec, ce: &Ceil, notes: &mut Vec<String>) -> J {
     let n_updates = epochs * ps(spec, "n_mb").unwrap_or(1.0);
     let flops = env_per_step * 2.0 * params + epochs * env_per_step * 6.0 * params + n_updates * 10.0 * params;
     let depth = spec.network.as_ref().and_then(|n| n.get("actor")).and_then(|a| a.as_sequence())
-        .map(|s| s.iter().filter(|x| x.get("linear").is_some()).count()).filter(|n| *n > 0).unwrap_or(3) as f64;
-    let stages = match ps(spec, "t_len") {
-        Some(t) => t * (depth + 1.0) + t.log2().ceil() + n_updates * (2.0 * depth + 1.0),
-        None => {
-            notes.push("ideal: no t_len in problem_size; one dependent stage assumed".into());
-            1.0
-        }
-    };
+        .map(|s| s.iter().filter(|x| x.get("linear").is_some()).count()).filter(|n| *n > 0).unwrap_or(3);
+    let hidden = ps(spec, "hidden").unwrap_or_else(|| {
+        notes.push("ideal: no hidden in problem_size; 64 assumed for the layer width".into());
+        64.0
+    });
     let stage_us = [ce.stage_us, ce.block_stage_us].into_iter().filter(|x| *x > 0.0).fold(f64::INFINITY, f64::min);
     let stage_us = if stage_us.is_finite() { stage_us } else { 0.0 };
+    let lat = |k: &str, d: f64| ce.latency[k].as_f64().unwrap_or(d) * 1e-3;
+    let (fma, shfl, ex2) = (lat("fma_f32_ns", FMA_NS), lat("shfl_ns", SHFL_NS), lat("ex2_ns", EX2_NS));
+    if ce.latency["fma_f32_ns"].as_f64().is_none() {
+        notes.push(format!("ideal: dependent-op latencies not measured: assumed fma {FMA_NS} ns, shfl {SHFL_NS} ns, ex2 {EX2_NS} ns"));
+    }
+    let peak_per_us = ce.bf16_tflops.max(ce.fp32_tflops) * 1e6;
+    let stage = |work: f64, reduce: f64, act: f64| stage_us + act + (reduce.max(1.0).log2().ceil() * (shfl + fma) + fma).max(work / peak_per_us);
+    let ins: Vec<f64> = (0..depth).map(|i| if i == 0 { obs_feat.max(1.0) } else { hidden }).collect();
+    let outs: Vec<f64> = (0..depth).map(|i| if i + 1 == depth { 2.0 } else { hidden }).collect();
+    let t_len = ps(spec, "t_len");
+    let (span_us, stages) = match t_len {
+        Some(t) => {
+            let per_t: f64 = stage(0.0, 1.0, 0.0) + (0..depth).map(|i| stage(2.0 * n_env * ins[i] * outs[i], ins[i], if i + 1 < depth { ex2 } else { 0.0 })).sum::<f64>();
+            let mb = n_env * t / ps(spec, "n_mb").unwrap_or(1.0);
+            let fwd: f64 = (0..depth).map(|i| stage(2.0 * mb * ins[i] * outs[i], ins[i], if i + 1 < depth { ex2 } else { 0.0 })).sum();
+            let bwd: f64 = (0..depth).map(|i| stage(4.0 * mb * ins[i] * outs[i], outs[i].max(mb), 0.0)).sum();
+            let scan = t.log2().ceil();
+            (t * per_t + scan * stage(0.0, 1.0, 0.0) + n_updates * (fwd + bwd + stage(10.0 * params, 1.0, 0.0)),
+             t * (depth as f64 + 1.0) + scan + n_updates * (2.0 * depth as f64 + 1.0))
+        }
+        None => {
+            notes.push("ideal: no t_len in problem_size; one dependent stage assumed".into());
+            (stage(0.0, 1.0, 0.0), 1.0)
+        }
+    };
     let launches = 1.0;
     let t_bytes = bytes / (ce.dram_gbs * 1e9);
     let t_flops = flops / (ce.bf16_tflops.max(ce.fp32_tflops) * 1e12);
-    let t_stages = (launches * ce.launch_us + stages * stage_us) * 1e-6;
+    let t_stages = (launches * ce.launch_us + span_us) * 1e-6;
     let min = t_bytes.max(t_flops).max(t_stages);
     let bound = if min == t_stages { "latency" } else if min == t_flops { "compute" } else { "memory" };
-    json!({"min_step_s": min, "bound": bound, "bytes": bytes, "flops": flops, "stages": stages, "stage_us": stage_us,
+    json!({"min_step_s": min, "bound": bound, "bytes": bytes, "flops": flops, "stages": stages, "stage_us": stage_us, "op_latency_ns": {"fma_f32": fma * 1e3, "shfl": shfl * 1e3, "ex2": ex2 * 1e3},
         "launches": launches, "launch_us": ce.launch_us,
         "bytes_detail": {"persistent_state_rw": state_b, "experience_written": exp_b},
         "terms_us": {"bytes": t_bytes * 1e6, "flops": t_flops * 1e6, "stages": t_stages * 1e6},
-        "assumes": "one launch for the whole step; only persistent state (read+written once), experience (written once), necessary FLOPs and irreducible dependent stages at the cheapest on-chip sync; everything else on-chip"})
+        "assumes": "one launch for the whole step; only persistent state (read+written once), experience (written once), necessary FLOPs and irreducible dependent stages in sequence, each at least the cheapest on-chip sync plus the longer of its reduction chain (log2 of the reduced width x (shfl + fma) + fma, measured latencies, ex2 per hidden activation) and its work at the GPU peak; everything else on-chip"})
 }
 
 pub fn launches(c: &Contract) -> Res<BTreeMap<String, f64>> {
@@ -579,6 +604,39 @@ E: mov.u64 %rd3, %globaltimer; or.b32 %r10, %r2, %r9; setp.ne.u32 %p2, %r10, 0; 
 X: ret; }
 "#;
 
+    pub const CHAIN: [(&str, &str); 5] = [
+        ("fma_f32_ns", "fma.rn.f32 %f1, %f1, %f2, %f3;"),
+        ("fma_f64_ns", "fma.rn.f64 %fd1, %fd1, %fd2, %fd3;"),
+        ("ex2_ns", "ex2.approx.ftz.f32 %f1, %f1;"),
+        ("shfl_ns", "shfl.sync.bfly.b32 %r8, %r8, 1, 31, -1;"),
+        ("lds_ns", "ld.shared.u32 %r7, [%r7];"),
+    ];
+    pub const UNROLL: u32 = 16;
+
+    fn chain_ptx() -> String {
+        let mut s = String::new();
+        for (i, (_, op)) in CHAIN.iter().enumerate() {
+            s += &format!(r#".visible .entry k_chain{i}(.param .u64 out, .param .u32 n) {{
+ .reg .u64 %rd<6>; .reg .u32 %r<12>; .reg .pred %p<3>; .reg .f32 %f<4>; .reg .f64 %fd<4>;
+ .shared .align 4 .b32 sm[32];
+ ld.param.u64 %rd1, [out]; ld.param.u32 %r1, [n];
+ mov.u32 %r2, %tid.x; mov.u32 %r3, 0;
+ cvt.rn.f32.u32 %f1, %r2; mov.f32 %f2, 0f3F7FFFFF; mov.f32 %f3, 0f3A83126F;
+ cvt.rn.f64.u32 %fd1, %r2; mov.f64 %fd2, 0d3FEFFFFFFFFFFFFF; mov.f64 %fd3, 0d3F50624DD2F1A9FC;
+ mov.u32 %r4, sm; shl.b32 %r5, %r2, 2; add.u32 %r6, %r4, %r5; st.shared.u32 [%r6], %r6; mov.u32 %r7, %r6; mov.u32 %r8, %r2;
+ bar.sync 0; mov.u64 %rd2, %globaltimer;
+L: setp.ge.u32 %p1, %r3, %r1; @%p1 bra E;
+{body}
+ add.u32 %r3, %r3, 1; bra L;
+E: mov.u64 %rd3, %globaltimer; setp.ne.u32 %p2, %r2, 0; @%p2 bra X;
+ sub.u64 %rd4, %rd3, %rd2; st.global.u64 [%rd1], %rd4;
+ mov.b32 %r9, %f1; st.global.u32 [%rd1+8], %r9; st.global.f64 [%rd1+16], %fd1; st.global.u32 [%rd1+24], %r7; st.global.u32 [%rd1+28], %r8;
+X: ret; }}
+"#, body = (0..UNROLL).map(|_| format!(" {op}\n")).collect::<String>());
+        }
+        s
+    }
+
     #[cfg(windows)]
     mod dl {
         use std::ffi::{c_char, c_void};
@@ -668,7 +726,7 @@ X: ret; }
             let mut ctx: P = std::ptr::null_mut();
             ck(ctx_retain(&mut ctx, dev), "primary context")?;
             ck(ctx_set(ctx), "cuCtxSetCurrent")?;
-            let ptx = CString::new(PTX).unwrap();
+            let ptx = CString::new(format!("{PTX}{}", chain_ptx())).unwrap();
             let mut m: P = std::ptr::null_mut();
             ck(mod_load(&mut m, ptx.as_ptr() as *const c_void), "PTX JIT")?;
             let get = |n: &str| -> Res<P> {
@@ -741,10 +799,17 @@ X: ret; }
             };
             let blk = per_iter(k_block, 1, 256, 20000, false)?;
             let grd = per_iter(k_grid, sms as u32, 32, 5000, true)?;
+            let mut chain = serde_json::Map::new();
+            for (i, (key, _)) in CHAIN.iter().enumerate() {
+                let ns = per_iter(get(&format!("k_chain{i}"))?, 1, 32, 20000, false)? / UNROLL as f64;
+                chain.insert(key.to_string(), json!(ns));
+            }
             let _ = mem_free(out);
             let _ = mem_free(cnt);
-            Ok(json!({"gpu": gpu, "sms": sms, "graph_node_us": node, "eager_launch_us": eager, "grid_sync_us": grd / 1e3,
-                "block_stage_us": blk / 1e3, "source": "measured"}))
+            let mut v = json!({"gpu": gpu, "sms": sms, "graph_node_us": node, "eager_launch_us": eager, "grid_sync_us": grd / 1e3,
+                "block_stage_us": blk / 1e3, "source": "measured"});
+            v.as_object_mut().unwrap().extend(chain);
+            Ok(v)
         }
     }
 }
