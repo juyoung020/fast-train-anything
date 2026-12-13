@@ -30,6 +30,13 @@ FTA's own terms are in `skills/training-fast-anything/GLOSSARY.md`.
 
 Order is the build order. Speed strategy comes before more verification: a field run passed every check and stayed at 1x.
 
+### Phase 0: preflight findings, second reviewer
+- CR-31 [open] Findings from the third pre-mortem (Neon High) beyond CR-29, each with a `tfa preflight` case.
+  (Q1, kart wall visible) `tfa sol` reruns after the build and `tfa native resources`, before the gap analysis; `sol.json` kernels carry `local_ws_bytes`, `l1_free_bytes` and spills, and the judge uses them. A spilling kernel or one above 2x its bound is never "roofline". The judge stops on rule (f) only with at least one big kernel; idle plus unattributed time above 20 % of the step goes to Diagnose. A synthetic kart-like replay (10 KB local per thread, spills, step 1 s) returns Diagnose naming local memory.
+  (Q2, Windows end run) The end run syncs at least every 100 ms of GPU work, so no single submission approaches the 2 s WDDM limit; the bound probe uses a cooperative launch; `tfa go` runs the full `tfa doctor` (TdrDelay, counter permission) at start. `ptxas` resources, hooks, verify and bisect run the generated binary directly with paths quoted for spaces.
+  (Q3, flow seams) After a replan the flow measures before any repair; merge conflicts are reported as build failures of the modules involved. Worker `tfa spec ask` and `tfa contract request` find the project root from a worktree. A repair that writes `.tfa/replan/<m>.md` stops without the build-and-verify hook loop. `contract check` accepts a contract newer than `resources.json`; `native new --force` regenerates slot files whose argument structs changed. A worktree verify writes its status hash next to its own status file.
+  (Q4, tools and numbers) `tfa kbench` compares one launch against per-launch bounds. `mcp.rs` and `tool_registry.yaml` list the same tools and parameters; the usage log reads `FTA_ROLE`; slot headers use calibrated predictions. The end check runs determinism, graph-check and mem-audit; `tfa spec check` runs with a timeout. Repair briefs point at slot files only; parts in fta-core change through a change request.
+
 ### Phase 1: right numbers for strategy
 
 ### Phase 2: strategy in code
