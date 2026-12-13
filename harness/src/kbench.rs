@@ -42,6 +42,10 @@ pub fn native_bin(env: &Env, run: &Option<PathBuf>) -> PathBuf {
     if let Some(r) = run {
         return env.path(r);
     }
+    let exe = env.path(paths::NATIVE).join("target/release").join(format!("fta-app{}", std::env::consts::EXE_SUFFIX));
+    if exe.exists() {
+        return exe;
+    }
     let cmd = env.path(paths::RUN).with_extension("cmd");
     if cfg!(windows) && cmd.exists() {
         return cmd;
@@ -137,9 +141,10 @@ pub fn summarize(us: &[f64], bound: Option<&J>) -> J {
     let max = us.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let mut o = json!({"samples": us.len(), "median_us": med, "min_us": min, "max_us": max});
     if let Some(b) = bound {
-        let bytes = b["bytes"].as_f64().unwrap_or(0.0);
-        let flops = b["flops"].as_f64().unwrap_or(0.0);
-        let bus = b["min_time_us"].as_f64().unwrap_or(0.0);
+        let l = b["launches_per_step"].as_f64().filter(|l| *l > 0.0).unwrap_or(1.0);
+        let bytes = b["bytes"].as_f64().unwrap_or(0.0) / l;
+        let flops = b["flops"].as_f64().unwrap_or(0.0) / l;
+        let bus = b["min_time_us"].as_f64().unwrap_or(0.0) / l;
         let s = med * 1e-6;
         o["bytes"] = json!(bytes);
         o["flops"] = json!(flops);
@@ -147,6 +152,7 @@ pub fn summarize(us: &[f64], bound: Option<&J>) -> J {
         o["achieved_gflops"] = json!(if s > 0.0 { flops / s / 1e9 } else { 0.0 });
         o["bound"] = b["bound"].clone();
         o["bound_us"] = json!(bus);
+        o["launches_per_step"] = json!(l);
         o["ratio_vs_bound"] = json!(if bus > 0.0 { med / bus } else { f64::NAN });
         o["pct_of_bound"] = json!(if med > 0.0 { bus / med * 100.0 } else { f64::NAN });
     }

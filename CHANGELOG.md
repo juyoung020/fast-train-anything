@@ -6,6 +6,23 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-13
+
+### Added
+- 사전 점검 사례 6개 추가 (총 17개): 카트형 로컬 메모리 벽 재생, 빈 판정 멈춤 방지, 작업 폴더에서 보낸 요청, 재설계 후 측정, kbench 실행당 하한, MCP·도구 목록 일치
+- `sol.json` 커널에 `l1_free_bytes`, `spill_bytes`, `launches_per_step`
+- 실제 에이전트 실행의 시작에 `tfa doctor`, 검증된 빌드의 끝에 결정성·CUDA Graph·메모리 감사
+- 모듈 카드 기본 출력을 GPU 브리핑으로 (sim 372줄 → 41줄), 쓰이지 않던 카드·배치 데이터 3,734줄 삭제
+
+### Changed
+- 판정기: 스필이 있거나 하한 2배 넘는 커널은 roofline이 아님. 로컬 메모리가 L1 여유를 넘으면 진단. 귀속 안 된 시간 20 % 넘으면 진단. 규칙(f)은 큰 커널이 하나 이상일 때만
+- 빌드 뒤 `tfa sol` 재실행. 끝 측정은 약 100 ms마다 동기화 (WDDM 2초 한계 회피). 하한 측정은 협력 실행
+- 재설계 뒤에는 수리 대신 먼저 측정. 병합 충돌은 해당 모듈 수리로
+- 슬롯 헤더는 보정된 예측 사용, 예전 보정 저장소 삭제
+
+### Fixed
+- 사용 기록 역할 변수(`FTA_ROLE`), 공백 포함 경로의 ptxas 인자, 작업 폴더 상태 해시가 프로젝트 해시를 덮어쓰던 문제
+
 ## [0.7.0] - 2026-12-13
 
 ### Added
@@ -177,7 +194,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.4.1...v0.5.0

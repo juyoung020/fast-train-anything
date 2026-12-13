@@ -1290,13 +1290,18 @@ pub fn fail_line(m: &Mismatch) -> String {
     s
 }
 
-fn status_sha_path(env: &Env) -> PathBuf {
-    env.path(".tfa/status.sha256")
+fn status_sha_path(env: &Env, status: &Path) -> PathBuf {
+    if status == env.path(crate::native_cli::paths::STATUS) {
+        return env.path(".tfa/status.sha256");
+    }
+    let mut p = status.as_os_str().to_owned();
+    p.push(".sha256");
+    PathBuf::from(p)
 }
 
 fn write_status(env: &Env, a: &VerifyArgs, cx: &Ctx, results: &[CaseResult], authoritative: bool) -> Res<String> {
     let sp = env.path(&a.status);
-    let shap = status_sha_path(env);
+    let shap = status_sha_path(env, &sp);
     let mut note = String::new();
     let mut st: Status = match std::fs::read(&sp) {
         Ok(bytes) => {

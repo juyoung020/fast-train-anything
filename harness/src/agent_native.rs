@@ -375,7 +375,11 @@ impl<'a> Flow<'a> {
             return Ok(());
         }
         let _ = git(&wt, &["checkout", "-q", "--", "status.json"]);
-        git(&wt, &["merge", "-q", "--no-edit", "main"]).map(|_| ())
+        if git(&wt, &["merge", "-q", "--no-edit", "main"]).is_ok() {
+            return Ok(());
+        }
+        let _ = git(&wt, &["merge", "--abort"]);
+        git(&wt, &["-c", "user.name=tfa", "-c", "user.email=tfa@local", "merge", "-q", "--no-edit", "-X", "ours", "main"]).map(|_| ())
     }
 
     fn wt_has_work(&self, m: &str) -> bool {
@@ -395,7 +399,7 @@ impl<'a> Flow<'a> {
         }
         let _ = git(&wt, &["checkout", "-q", "--", "status.json"]);
         git(&wt, &["add", "-A", "--", "."])?;
-        let _ = git(&wt, &["reset", "-q", "--", "status.json", "verify.json", "verify_in", "verify_out", "Cargo.lock"]);
+        let _ = git(&wt, &["reset", "-q", "--", "status.json", "status.json.sha256", "verify.json", "verify_in", "verify_out", "Cargo.lock"]);
         if git(&wt, &["diff", "--cached", "--quiet"]).is_ok() {
             return Ok(false);
         }
@@ -403,16 +407,23 @@ impl<'a> Flow<'a> {
         Ok(true)
     }
 
-    fn merge_all(&mut self) -> Res {
+    fn merge_all(&mut self) -> Res<BTreeMap<String, String>> {
         let native = self.native();
+        let mut conflicts = BTreeMap::new();
         for m in self.slot_modules() {
             self.commit_wt(&m, &format!("{m}: agent work"))?;
             if let Err(e) = git(&native, &["-c", "user.name=tfa", "-c", "user.email=tfa@local", "merge", "-q", "--no-edit", &format!("wt/{m}")]) {
+                let files = git(&native, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
                 let _ = git(&native, &["merge", "--abort"]);
                 self.event(json!({"merge_conflict": m, "error": e}));
+                conflicts.insert(m.clone(), format!("merging your worktree into main conflicts in: {}
+Your worktree now holds main merged under your version of each conflicting hunk; make the module consistent with main and the contract.
+{}",
+                    files.split_whitespace().collect::<Vec<_>>().join(", "), crate::util::clip(e.trim(), 400)));
             }
         }
-        self.save()
+        self.save()?;
+        Ok(conflicts)
     }
 
     fn build(&mut self) -> Res<(bool, String)> {
@@ -433,6 +444,7 @@ impl<'a> Flow<'a> {
             let root = self.env.plugin_root().ok();
             let r = crate::ptxas::measure(&self.env.project, root.as_deref(), crate::ptxas::sol_sm(&self.env.project));
             self.event(json!({"ptxas_resources": r.as_ref().map(|m| m.len()).map_err(|e| e.clone())}));
+            self.sol()?;
         }
         Ok((o.status.success(), errs.join("\n")))
     }
@@ -731,7 +743,7 @@ impl<'a> Flow<'a> {
             return Ok(true);
         }
         let why = std::fs::read_dir(self.p(".tfa/replan")).into_iter().flatten().flatten().map(|e| std::fs::read_to_string(e.path()).unwrap_or_default()).collect::<Vec<_>>().join("\n");
-        self.merge_all()?;
+        let _ = self.merge_all()?;
         if !self.replan(&why, round)? {
             self.fail("replan requested by a repair failed");
             return Ok(false);
@@ -760,6 +772,15 @@ impl<'a> Flow<'a> {
         self.stage("doctor")?;
         if self.stub.is_none() && crate::util::which("claude").is_none() {
             return Ok(Outcome::fail("claude not on PATH", "install Claude Code, or --agents stub:<dir>"));
+        }
+        if self.stub.is_none() {
+            let d = crate::agent::doctor(&self.env.project, false);
+            let missing: Vec<String> = d.data["tools"].as_array().into_iter().flatten().filter(|t| t["ok"] != json!(true)).filter_map(|t| t["tool"].as_str().map(String::from)).collect();
+            self.event(json!({"doctor": d.verdict, "missing": missing}));
+            if d.verdict != "pass" {
+                self.save()?;
+                return Ok(Outcome::fail("tfa doctor: a required tool is missing", &d.text));
+            }
         }
         if let Some(o) = self.baseline()? {
             self.save()?;
@@ -817,7 +838,16 @@ impl<'a> Flow<'a> {
         } else { 0 };
         loop {
             self.stage("merge")?;
-            self.merge_all()?;
+            let conflicts = self.merge_all()?;
+            if !conflicts.is_empty() {
+                if fix_cycles >= max.max(1) || !self.state["agents_unavailable"].is_null() {
+                    self.fail("merge conflicts left unresolved");
+                    break;
+                }
+                fix_cycles += 1;
+                self.repairs(conflicts, fix_cycles + speed_cycles)?;
+                continue;
+            }
             self.stage("build")?;
             let (built, errs) = self.build()?;
             if !built {
@@ -1020,9 +1050,12 @@ impl<'a> Flow<'a> {
                 for v in items.values_mut() { *v = format!("{r}\n{v}"); }
             }
             self.event(json!({"route": {"slot": items.keys().collect::<Vec<_>>(), "structural": structural.len()}}));
-            if !structural.is_empty() && !self.replan(&structural.join("\n"), cycles)? {
-                self.fail("replan after the end measurement failed");
-                break;
+            if !structural.is_empty() {
+                if !self.replan(&structural.join("\n"), cycles)? {
+                    self.fail("replan after the end measurement failed");
+                    break;
+                }
+                continue;
             }
             if !items.is_empty() {
                 self.speed_repairs(items, cycles)?;
@@ -1039,6 +1072,21 @@ impl<'a> Flow<'a> {
                 let _ = self.build();
             }
             self.publish(r)?;
+        }
+        if self.stub.is_none() && !self.a.cpu && verified_once {
+            self.stage("end-check")?;
+            let checks: Vec<(&str, Res<Outcome>)> = vec![
+                ("determinism", crate::determinism::run(self.env, &parse::<VerifyArgs>(&["--determinism"]))),
+                ("graph-check", crate::graphcheck::run(self.env, &parse::<crate::graphcheck::GraphCheckArgs>(&[]))),
+                ("mem-audit", crate::memaudit::run(self.env, &parse::<crate::memaudit::MemAuditArgs>(&[]))),
+            ];
+            for (name, r) in checks {
+                let (verdict, text) = r.map(|o| (o.verdict, o.text)).unwrap_or_else(|e| ("fail".into(), e));
+                self.event(json!({"end_check": name, "verdict": verdict, "text": crate::util::clip(&text, 400)}));
+                if verdict == "fail" {
+                    self.fail(&format!("end check {name} failed: {}", crate::util::clip(&text, 200)));
+                }
+            }
         }
         self.stage("lint")?;
         let la: NativeLintArgs = parse(&[]);

@@ -1,0 +1,11 @@
+{
+ "sim_step": {
+  "regs": 255,
+  "stack_bytes": 10240,
+  "spill_store_bytes": 512,
+  "spill_load_bytes": 512
+ },
+ "observe": {
+  "regs": 32
+ }
+}

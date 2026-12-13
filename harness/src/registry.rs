@@ -70,8 +70,8 @@ impl Registry {
             if e.upstream_trigger.trim().is_empty() {
                 out.push(format!("{}: upstream_trigger is empty", e.tool));
             }
-            if e.tool.starts_with("tfa_") && e.tier == "core" && !mcp_tools.contains(&e.tool.as_str()) {
-                out.push(format!("{}: core but no MCP tool implements it", e.tool));
+            if e.tool.starts_with("tfa_") && e.tier != "cli_only" && !mcp_tools.contains(&e.tool.as_str()) {
+                out.push(format!("{}: {} but no MCP tool implements it", e.tool, e.tier));
             }
         }
         for t in mcp_tools {

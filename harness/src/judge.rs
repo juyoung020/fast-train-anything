@@ -15,6 +15,8 @@ pub const PREDICTION_MISS_X: f64 = 2.0;
 pub const SLOWDOWN_X: f64 = 10.0;
 pub const STOP_IDEAL_X: f64 = 1.2;
 pub const SHARE_MIN: f64 = 0.05;
+pub const ROOFLINE_MAX_X: f64 = 2.0;
+pub const IDLE_MAX: f64 = 0.20;
 pub const DEFAULT_L1_BYTES: f64 = 128.0 * 1024.0;
 pub const CANDIDATES: &str = ".tfa/candidates.jsonl";
 pub const JUDGE_OUT: &str = ".tfa/judge.json";
@@ -82,6 +84,8 @@ pub struct Kernel {
     pub bound_us: f64,
     pub predicted_us: Option<f64>,
     pub local_ws_bytes: Option<f64>,
+    pub l1_free_bytes: Option<f64>,
+    pub spill_bytes: Option<f64>,
     pub l2_roundtrip_bound_us: Option<f64>,
     pub waves: Option<f64>,
     pub tail_pct: Option<f64>,
@@ -95,6 +99,8 @@ pub struct Input {
     pub design_us: f64,
     pub predicted_step_us: Option<f64>,
     pub l1_bytes: f64,
+    pub idle_us: f64,
+    pub unattributed_us: f64,
     pub kernels: Vec<Kernel>,
     pub history_step_us: Vec<f64>,
     pub model_fixed: bool,
@@ -106,6 +112,18 @@ fn fx(a: f64, b: f64) -> f64 {
 
 fn gap(k: &Kernel) -> f64 {
     (k.measured_us - k.bound_us).max(0.0)
+}
+
+fn l1_free(k: &Kernel, i: &Input) -> f64 {
+    k.l1_free_bytes.unwrap_or(i.l1_bytes)
+}
+
+fn thrashes(k: &Kernel, i: &Input) -> bool {
+    k.local_ws_bytes.is_some_and(|ws| ws > l1_free(k, i))
+}
+
+pub fn roofline(k: &Kernel) -> bool {
+    k.class == "roofline" && k.spill_bytes.unwrap_or(0.0) <= 0.0 && fx(k.measured_us, k.bound_us) <= ROOFLINE_MAX_X
 }
 
 pub fn decide(i: &Input) -> Decision {
@@ -123,13 +141,16 @@ pub fn decide(i: &Input) -> Decision {
         };
     }
     let measured: Vec<&Kernel> = i.kernels.iter().filter(|k| k.measured_us > 0.0).collect();
-    let mut slow: Vec<&Kernel> = measured.iter().copied().filter(|k| fx(k.measured_us, k.bound_us) > SLOWDOWN_X && k.blocker.is_none()).collect();
+    let total: f64 = if step > 0.0 { step } else { measured.iter().map(|k| k.measured_us).sum() };
+    let big: Vec<&Kernel> = measured.iter().copied().filter(|k| fx(k.measured_us, total) > SHARE_MIN).collect();
+    let mut slow: Vec<&Kernel> = measured.iter().copied().filter(|k| k.blocker.is_none() && (fx(k.measured_us, k.bound_us) > SLOWDOWN_X || big.contains(k) && thrashes(k, i))).collect();
     slow.sort_by(|a, b| gap(b).total_cmp(&gap(a)));
     if let Some(k) = slow.first() {
         let x = fx(k.measured_us, k.bound_us);
         let hypothesis = match k.local_ws_bytes {
-            Some(ws) if ws > i.l1_bytes => format!("(e) local-memory thrashing: measured {:.1} us is {x:.1}x the design bound {:.1} us; local working set {:.0} KiB exceeds L1 {:.0} KiB{}",
-                k.measured_us, k.bound_us, ws / 1024.0, i.l1_bytes / 1024.0, k.l2_roundtrip_bound_us.map(|b| format!(", L2 round-trip bound {b:.1} us")).unwrap_or_default()),
+            Some(ws) if thrashes(k, i) => format!("(e) local-memory thrashing: measured {:.1} us is {x:.1}x the design bound {:.1} us; local working set {:.0} KiB exceeds free L1 {:.0} KiB{}{}",
+                k.measured_us, k.bound_us, ws / 1024.0, l1_free(k, i) / 1024.0, k.spill_bytes.filter(|b| *b > 0.0).map(|b| format!(", {b:.0} B spilled per thread")).unwrap_or_default(),
+                k.l2_roundtrip_bound_us.map(|b| format!(", L2 round-trip bound {b:.1} us")).unwrap_or_default()),
             _ => format!("(e) measured {:.1} us is {x:.1}x the design bound {:.1} us (> {SLOWDOWN_X}x){}{}", k.measured_us, k.bound_us,
                 k.waves.map(|w| format!(", {w:.2} waves")).unwrap_or_default(), k.tail_pct.map(|t| format!(", tail {t:.0}%")).unwrap_or_default()),
         };
@@ -168,9 +189,12 @@ pub fn decide(i: &Input) -> Decision {
             }
         }
     }
-    let total: f64 = if step > 0.0 { step } else { measured.iter().map(|k| k.measured_us).sum() };
-    let big: Vec<&Kernel> = measured.iter().copied().filter(|k| fx(k.measured_us, total) > SHARE_MIN).collect();
-    if big.iter().all(|k| k.class == "roofline" || k.blocker.is_some()) {
+    let lost = i.idle_us + i.unattributed_us;
+    if step > 0.0 && lost > IDLE_MAX * step {
+        return Decision::Diagnose { kernel: "step".into(), hypothesis: format!("(e) {:.0}% of the {step:.1} us step is GPU idle ({:.1} us) or in kernels outside the contract ({:.1} us), above {:.0}%: host syncs, copies, launch gaps or unnamed kernels",
+            100.0 * lost / step, i.idle_us, i.unattributed_us, IDLE_MAX * 100.0) };
+    }
+    if !big.is_empty() && big.iter().all(|k| roofline(k) || k.blocker.is_some()) {
         return Decision::Stop { reason: format!("(f) every kernel above {:.0}% of the step is roofline-bound or has a logged blocker", SHARE_MIN * 100.0) };
     }
     let mut ranked: Vec<&Kernel> = measured.iter().copied().filter(|k| gap(k) > 0.0 && k.blocker.is_none()).collect();
@@ -216,6 +240,8 @@ pub fn input_from(gap: &J, sol: &J, resources: &J, blockers: &BTreeMap<String, S
             bound_us: s["min_time_us"].as_f64().or(r["bound_us"].as_f64()).unwrap_or(0.0),
             predicted_us: s["predicted_us"].as_f64(),
             local_ws_bytes: f("local_ws_bytes"),
+            l1_free_bytes: f("l1_free_bytes"),
+            spill_bytes: f("spill_bytes").or(r["spill"].as_str().map(|_| 1.0)),
             l2_roundtrip_bound_us: f("l2_roundtrip_bound_us"),
             waves: f("waves").or(r["waves"].as_f64()),
             tail_pct: f("tail_pct"),
@@ -229,6 +255,8 @@ pub fn input_from(gap: &J, sol: &J, resources: &J, blockers: &BTreeMap<String, S
         design_us: sol["design_min_step_s"].as_f64().map(|s| s * 1e6).filter(|x| *x > 0.0).or(gap["design_us"].as_f64()).unwrap_or(0.0),
         predicted_step_us: sol["predicted_step_us"].as_f64(),
         l1_bytes: l1,
+        idle_us: gap["idle_us"].as_f64().unwrap_or(0.0),
+        unattributed_us: gap["unattributed_kernel_us"].as_f64().unwrap_or(0.0),
         kernels,
         history_step_us: history.to_vec(),
         model_fixed: false,
@@ -400,7 +428,7 @@ mod tests {
             {"kernel": "b", "module": "algo", "class": "serial-latency", "measured_us_per_step": 40.0, "bound_us": 5.0}]});
         std::fs::write(d.join(".tfa/gap.json"), gap.to_string()).unwrap();
         std::fs::write(d.join(".tfa/sol.json"), json!({"predicted_step_us": 90.0, "kernels": [{"kernel": "a", "min_time_us": 10.0, "predicted_us": 50.0}, {"kernel": "b", "min_time_us": 5.0, "predicted_us": 30.0, "waves": 0.2}]}).to_string()).unwrap();
-        std::fs::write(d.join(".tfa/native/resources.json"), json!({"l1_bytes": 1024.0, "kernels": {"b": {"local_ws_bytes": 4096.0}}}).to_string()).unwrap();
+        std::fs::write(d.join(".tfa/native/resources.json"), json!({"l1_bytes": 1024.0, "kernels": {"b": {"local_ws_bytes": 512.0}}}).to_string()).unwrap();
         let (dec, out) = evaluate(&d, &d.join(".tfa/gap.json"), false, true).unwrap();
         assert!(matches!(dec, Decision::Repair { .. }));
         assert_eq!(out["decision"], "repair");
@@ -409,7 +437,7 @@ mod tests {
         assert_eq!(out2["candidate"]["parent"], 0);
         assert!(d.join(JUDGE_OUT).exists());
         let i = input_from(&gap, &rd(&d.join(".tfa/sol.json")), &rd(&d.join(".tfa/native/resources.json")), &BTreeMap::new(), &[]);
-        assert_eq!(i.kernels[1].local_ws_bytes, Some(4096.0));
+        assert_eq!(i.kernels[1].local_ws_bytes, Some(512.0));
         assert_eq!(i.kernels[1].waves, Some(0.2));
         assert_eq!(i.l1_bytes, 1024.0);
         assert_eq!(history(&d).len(), 2);

@@ -108,7 +108,7 @@ fn slot_header_uses_sol_bound_when_present() {
     let (m, _) = tfa::native_new::menus(&root()).unwrap();
     let sol = tfa::result_types::SolReport {
         device: tfa::result_types::Device { name: "RTX 5070 Ti".into(), ..Default::default() },
-        kernels: vec![tfa::result_types::KernelBound { kernel: "observe".into(), module: "obs".into(), flops: 0.0, bytes: 256.0, min_time_us: 0.37, bound: "memory".into() }],
+        kernels: vec![tfa::result_types::KernelBound { kernel: "observe".into(), module: "obs".into(), flops: 0.0, bytes: 256.0, min_time_us: 0.37, bound: "memory".into(), launches_per_step: 1.0 }],
         ..Default::default()
     };
     let ctx = tfa::codegen::Ctx { menus: &m, sol: Some(&sol), env_dim: "n_env" };

@@ -1,0 +1,27 @@
+{
+ "kernels_all": [
+  {
+   "name": "sim_step_kernel(float*)",
+   "calls": 10,
+   "total_us": 9500000.0
+  },
+  {
+   "name": "observe_kernel(float*)",
+   "calls": 10,
+   "total_us": 20.0
+  }
+ ],
+ "sol_table": [
+  {
+   "kernel": "sim_step",
+   "bw_pct": 75.0
+  }
+ ],
+ "findings": [
+  {
+   "id": "register-spill",
+   "where": "sim_step_kernel",
+   "evidence": "512 B spill stores, 10240 B stack per thread"
+  }
+ ]
+}

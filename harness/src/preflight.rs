@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 #[derive(clap::Args, Debug, Clone)]
-#[command(about = "`tfa preflight` — cheap canned-agent and replay cases, one per CR-29 group, on a throwaway project")]
+#[command(about = "`tfa preflight` — cheap canned-agent and replay cases, one or more per CR-29 and CR-31 group, on a throwaway project")]
 pub struct PreflightArgs {
     #[arg(long, help = "run only this case id, or every case whose id starts with it (e.g. p4)")]
     pub only: Option<String>,
@@ -28,6 +28,12 @@ pub const CASES: &[(&str, &str, &str)] = &[
     ("p5_backslash_route", "P5", "a backslash nvcc error routes to one module repair"),
     ("p6_stale_gpu_lock", "P6", "a stale .tfa/gpu-lock of a dead pid is broken"),
     ("p7_prompt_lint", "P7", "prompts and briefs carry no stale instructions and no conflicting verify orders"),
+    ("q1_kart_wall_replay", "Q1", "a kart-like kernel (10 KB local per thread, spills, step 1 s) is Diagnosed as local memory, never roofline or Stop"),
+    ("q1_no_vacuous_stop", "Q1", "96 % idle and unattributed time with no big kernel is not Stop"),
+    ("q3_worker_request_from_worktree", "Q3", "spec ask and contract request from a worktree land in the project"),
+    ("q3_replan_then_measure", "Q3", "after a replan the flow measures before any repair"),
+    ("q4_kbench_per_launch", "Q4", "kbench compares one launch against per-launch bounds (L=128)"),
+    ("q4_mcp_registry_sync", "Q4", "mcp.rs and tool_registry.yaml list the same tools; every MCP parameter is a CLI option"),
 ];
 
 enum V {
@@ -480,6 +486,172 @@ fn p7_prompt_lint(c: &Ctx) -> Res<V> {
     Ok(if bad.is_empty() { V::Pass(msg) } else { V::Fail(format!("{msg}: {}", bad.join("; "))) })
 }
 
+fn replay_dir(c: &Ctx, case: &str, contract: &Path) -> Res<PathBuf> {
+    let dir = c.base.join(case);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("native")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dir.join(".tfa/baseline")).map_err(|e| e.to_string())?;
+    std::fs::copy(contract, dir.join("native/contract.yaml")).map_err(|e| e.to_string())?;
+    std::fs::copy(c.fx.join("spec.yaml"), dir.join(".tfa/baseline/spec.yaml")).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+fn sol_at(dir: &Path) -> Res<J> {
+    let env = Env { project: dir.to_path_buf(), root: None, json: false };
+    let sa: crate::native_cli::SolArgs = parse(&["--gpu", "RTX 5070 Ti"]);
+    crate::sol::run(&env, &sa)?;
+    Ok(rd(&dir.join(".tfa/sol.json")))
+}
+
+fn q1_kart_wall_replay(c: &Ctx) -> Res<V> {
+    let cd = c.fx.join("cases/q1_kart_wall_replay");
+    let dir = replay_dir(c, "q1_kart_wall_replay", &cd.join("contract.yaml"))?;
+    std::fs::create_dir_all(dir.join(".tfa/native")).map_err(|e| e.to_string())?;
+    std::fs::copy(cd.join("resources.json"), dir.join(crate::ptxas::RESOURCES)).map_err(|e| e.to_string())?;
+    let sol = sol_at(&dir)?;
+    let con = Contract::load(&dir.join("native/contract.yaml"))?;
+    let km = con.kernels.iter().map(|k| (k.name.clone(), k.module.clone())).collect();
+    let mut g = crate::gap::analyze(&rd(&cd.join("summary.json")), &sol, &crate::sol::launches(&con)?, &km, 1.0e6);
+    g["contract_sha"] = json!(crate::judge::contract_sha(&dir));
+    let gp = dir.join(".tfa/gap.json");
+    crate::util::write_json(&gp, &g)?;
+    let row = crate::kbench::sol_kernel(&sol, "sim_step").unwrap_or(J::Null);
+    let grow = g["kernels"].as_array().and_then(|a| a.iter().find(|r| r["kernel"] == "sim_step")).cloned().unwrap_or(J::Null);
+    let x = grow["gap_x"].as_f64().unwrap_or(0.0);
+    if !(1.0..crate::judge::SLOWDOWN_X).contains(&x) {
+        return Ok(V::Fail(format!("setup: sim_step is {x:.1}x its bound (want 1-10x so rule (e) alone does not decide)")));
+    }
+    let (d, _) = crate::judge::evaluate(&dir, &gp, false, false)?;
+    let mut bad = vec![];
+    for f in ["local_ws_bytes", "l1_free_bytes", "spill_bytes"] {
+        if !row[f].is_number() {
+            bad.push(format!("sol.json sim_step lacks {f}"));
+        }
+    }
+    if grow["class"] == "roofline" {
+        bad.push("gap.json classes the spilling sim_step as roofline".into());
+    }
+    let local = matches!(&d, crate::judge::Decision::Diagnose { kernel, hypothesis } if kernel == "sim_step" && hypothesis.contains("local-memory"));
+    if !local {
+        bad.push(format!("decision {}: {} (want Diagnose sim_step naming local memory)", d.name(), crate::util::clip(&d.reason(), 200)));
+    }
+    let msg = format!("sim_step {x:.1}x its bound, class {}, decision {}: {}", grow["class"], d.name(), crate::util::clip(&d.reason(), 160));
+    Ok(if bad.is_empty() { V::Pass(msg) } else { V::Fail(bad.join("; ")) })
+}
+
+fn q1_no_vacuous_stop(c: &Ctx) -> Res<V> {
+    let dir = replay_dir(c, "q1_no_vacuous_stop", &c.fx.join("contract.yaml"))?;
+    let gp = dir.join(".tfa/gap.json");
+    crate::util::write_json(&gp, &json!({
+        "step_us": 1.0e6, "design_us": 150.0, "ideal_us": 100.0, "kernel_sum_us": 20000.0, "idle_us": 940000.0, "unattributed_kernel_us": 40000.0,
+        "contract_sha": crate::judge::contract_sha(&dir),
+        "kernels": [
+            {"kernel": "sim_step", "module": "sim", "class": "serial-latency", "measured_us_per_step": 12000.0, "bound_us": 11000.0, "gap_us": 1000.0},
+            {"kernel": "observe", "module": "obs", "class": "serial-latency", "measured_us_per_step": 8000.0, "bound_us": 7500.0, "gap_us": 500.0}
+        ]}))?;
+    let (d, _) = crate::judge::evaluate(&dir, &gp, false, false)?;
+    let msg = format!("96% idle + unattributed -> decision {}: {}", d.name(), crate::util::clip(&d.reason(), 200));
+    Ok(if matches!(d, crate::judge::Decision::Diagnose { .. }) { V::Pass(msg) } else { V::Fail(msg) })
+}
+
+fn q3_worker_request_from_worktree(c: &Ctx) -> Res<V> {
+    let dir = c.base.join("q3_worker_request_from_worktree").join("proj dir");
+    let _ = std::fs::remove_dir_all(&dir);
+    let wt = dir.join(".tfa/wt/sim");
+    std::fs::create_dir_all(wt.join(".tfa")).map_err(|e| e.to_string())?;
+    w(&dir.join(crate::native_cli::paths::SPEC_DOC), "# Spec\n\n## Change requests\n")?;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut out = vec![];
+    for args in [vec!["contract", "request", "split sim_step", "--why", "local memory"], vec!["spec", "ask", "what is dt?"]] {
+        let o = std::process::Command::new(&exe).args(&args).current_dir(&wt).env("FTA_MODULE", "sim").env_remove("FTA_ROLE").output().map_err(|e| e.to_string())?;
+        out.push(format!("{}: {}", args[..2].join(" "), String::from_utf8_lossy(&o.stdout).trim()));
+    }
+    let spec = std::fs::read_to_string(dir.join(crate::native_cli::paths::SPEC_DOC)).unwrap_or_default();
+    let mut bad = vec![];
+    if !spec.contains("split sim_step") {
+        bad.push("the change request is missing from the project's SPEC.md".to_string());
+    }
+    if !dir.join(crate::native_cli::paths::QUESTIONS).exists() {
+        bad.push("the question is missing from the project's questions.jsonl".into());
+    }
+    for stray in [wt.join(crate::native_cli::paths::SPEC_DOC), wt.join(crate::native_cli::paths::QUESTIONS)] {
+        if stray.exists() {
+            bad.push(format!("written into the worktree: {}", stray.display()));
+        }
+    }
+    Ok(if bad.is_empty() { V::Pass("change request and question from .tfa/wt/sim landed in the project".into()) } else { V::Fail(format!("{}; {}", bad.join("; "), crate::util::clip(&out.join(" | "), 300))) })
+}
+
+fn q3_replan_then_measure(c: &Ctx) -> Res<V> {
+    let p = c.project("q3_replan_then_measure")?;
+    let (_, flow) = c.go(&p, true, 1, 1)?;
+    let mut after_replan = false;
+    let mut replans = 0;
+    let mut bad = vec![];
+    for e in flow["events"].as_array().into_iter().flatten() {
+        let a = &e["agent"];
+        if a["role"] == "planner" && a["key"] == "replan" {
+            after_replan = true;
+            replans += 1;
+        } else if a["role"] == "repair" && after_replan {
+            bad.push(format!("repair {} round {} dispatched after the replan, before a measurement", a["key"], a["round"]));
+        } else if e["stage"] == "measure" {
+            after_replan = false;
+        }
+    }
+    if replans == 0 {
+        return Ok(V::Fail("setup: no replan after the structural audit item".into()));
+    }
+    Ok(if bad.is_empty() { V::Pass(format!("{replans} replan(s), each followed by a measurement before any repair")) } else { V::Fail(bad.join("; ")) })
+}
+
+fn q4_kbench_per_launch(c: &Ctx) -> Res<V> {
+    let dir = replay_dir(c, "q4_kbench_per_launch", &c.fx.join("cases/q4_kbench_per_launch/contract.yaml"))?;
+    let sol = sol_at(&dir)?;
+    let Some(row) = crate::kbench::sol_kernel(&sol, "sim_step") else {
+        return Ok(V::Fail("setup: sol.json has no sim_step row".into()));
+    };
+    let step_bound = row["min_time_us"].as_f64().unwrap_or(0.0);
+    let one = 2.0 * step_bound / 128.0;
+    let s = crate::kbench::summarize(&[one; 5], Some(&row));
+    let ratio = s["ratio_vs_bound"].as_f64().unwrap_or(f64::NAN);
+    let gbs = s["achieved_gbs"].as_f64().unwrap_or(f64::NAN);
+    let want_gbs = row["bytes"].as_f64().unwrap_or(0.0) / 128.0 / (one * 1e-6) / 1e9;
+    let msg = format!("one launch at 2x its per-launch bound -> ratio {ratio:.3} (want 2), {gbs:.1} GB/s (want {want_gbs:.1})");
+    Ok(if (ratio - 2.0).abs() < 1e-6 && (gbs - want_gbs).abs() <= 1e-6 * want_gbs.max(1.0) { V::Pass(msg) } else { V::Fail(msg) })
+}
+
+fn q4_mcp_registry_sync(c: &Ctx) -> Res<V> {
+    let names: Vec<&str> = crate::mcp::TOOLS.iter().map(|t| t.name).chain(["tfa_result"]).collect();
+    let mut bad = crate::registry::get().problems(&names);
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    for t in crate::mcp::TOOLS {
+        let o = std::process::Command::new(&exe).args(t.sub).arg("--help").current_dir(&c.base).output().map_err(|e| e.to_string())?;
+        let help = String::from_utf8_lossy(&o.stdout).to_string();
+        let low = help.to_lowercase();
+        for (n, ty, _, _, pos) in t.params {
+            let flag = format!("--{}", n.replace('_', "-"));
+            let tail = *ty == "array" && (*n == "command" || *n == "args");
+            let hit = if tail { low.contains("-- <") } else if *pos { low.contains(&format!("<{n}>")) || low.contains(&format!("[{n}]")) } else { help.split(|ch: char| !(ch.is_alphanumeric() || ch == '-')).any(|w| w == flag) };
+            if !hit {
+                bad.push(format!("{}: parameter `{n}` is not an option of `tfa {}`", t.name, t.sub.join(" ")));
+            }
+        }
+    }
+    let mut role = String::new();
+    let log = c.base.join("q4_usage");
+    std::fs::create_dir_all(log.join(".tfa")).map_err(|e| e.to_string())?;
+    let _ = std::process::Command::new(&exe).args(["calib", "show"]).current_dir(&log).env("FTA_ROLE", "repair").output();
+    for r in crate::util::read_jsonl(&log.join(".tfa/tool_usage.jsonl")).unwrap_or_default() {
+        role = r["role"].as_str().unwrap_or("").to_string();
+    }
+    if role != "repair" {
+        bad.push(format!("tool_usage.jsonl logs role `{role}` for FTA_ROLE=repair"));
+    }
+    let msg = format!("{} MCP tools checked against tool_registry.yaml and their CLI options", crate::mcp::TOOLS.len());
+    Ok(if bad.is_empty() { V::Pass(msg) } else { V::Fail(format!("{msg}: {}", bad.join("; "))) })
+}
+
 fn dispatch(c: &Ctx, id: &str) -> Res<V> {
     match id {
         "p1_speed_repairs" => p1_speed_repairs(c),
@@ -493,12 +665,18 @@ fn dispatch(c: &Ctx, id: &str) -> Res<V> {
         "p5_backslash_route" => p5_backslash_route(c),
         "p6_stale_gpu_lock" => p6_stale_gpu_lock(c),
         "p7_prompt_lint" => p7_prompt_lint(c),
+        "q1_kart_wall_replay" => q1_kart_wall_replay(c),
+        "q1_no_vacuous_stop" => q1_no_vacuous_stop(c),
+        "q3_worker_request_from_worktree" => q3_worker_request_from_worktree(c),
+        "q3_replan_then_measure" => q3_replan_then_measure(c),
+        "q4_kbench_per_launch" => q4_kbench_per_launch(c),
+        "q4_mcp_registry_sync" => q4_mcp_registry_sync(c),
         _ => Err(format!("unknown case {id}")),
     }
 }
 
 pub fn run(env: &Env, a: &PreflightArgs) -> Res<Outcome> {
-    let root = env.plugin_root()?;
+    let root = std::path::absolute(env.plugin_root()?).map_err(|e| e.to_string())?;
     let fx = root.join("harness/tests/fixtures/preflight");
     if !fx.join("stub").exists() {
         return Ok(Outcome::fail(&format!("no preflight fixtures at {}", fx.display()), "run from a training-fast-anything checkout (--root)"));

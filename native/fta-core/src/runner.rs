@@ -6,6 +6,8 @@ use crate::stream::{nvtx_pop, nvtx_push, Ctx, Device, Event, Stream};
 use crate::types::*;
 use std::ffi::c_void;
 
+pub const FINAL_SYNC_MS: f64 = 100.0;
+
 pub fn step_advance(ctx: &Ctx, s: &Stream, ctl: Dev<StepCtl>) -> Res<()> {
     if ctx.is_cpu() {
         unsafe { ctl.host_mut()[0].step += 1 };
@@ -418,18 +420,25 @@ impl<'a, S: Slots> Runner<'a, S> {
         if !bad.is_empty() {
             crate::fta_bail!("verify phase: red zone overwritten after {}", bad.join(", "));
         }
-        for _ in 0..warm {
+        let mut step_ms = f64::MAX;
+        for _ in 0..warm.max(1) {
+            let tw = std::time::Instant::now();
             self.step()?;
+            self.ctx.sync()?;
+            step_ms = step_ms.min(tw.elapsed().as_secs_f64() * 1e3);
         }
-        self.ctx.sync()?;
         if self.stats.step_syncs != 0 {
             crate::fta_bail!("verify phase: {} host syncs inside steps", self.stats.step_syncs);
         }
+        let chunk = ((FINAL_SYNC_MS / step_ms.max(1e-3)) as u64).max(1);
         let t0 = std::time::Instant::now();
-        for _ in 0..steps {
+        for i in 0..steps {
             nvtx_push("fta_step");
             self.step()?;
             nvtx_pop();
+            if (i + 1) % chunk == 0 {
+                self.ctx.sync()?;
+            }
         }
         self.ctx.sync()?;
         self.stats.ms = t0.elapsed().as_secs_f64() * 1e3;

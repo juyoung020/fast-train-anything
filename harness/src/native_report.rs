@@ -119,7 +119,8 @@ pub fn run(env: &Env, a: &NativeReportArgs) -> Res<Outcome> {
     let oracle: J = load(&env.path(paths::ORACLE)).unwrap_or(J::Null);
     let mut oracle_pass: Option<bool> = None;
     if let Some(cmd) = oracle["cmd"].as_str() {
-        let run = std::path::absolute(env.path(paths::RUN)).unwrap_or(env.path(paths::RUN));
+        let bin = crate::kbench::native_bin(env, &None);
+        let run = std::path::absolute(&bin).unwrap_or(bin);
         let ok = crate::baseline::sh(cmd, &env.project, &[("FTA_NATIVE_RUN", run.display().to_string())]).map(|o| o.status.success()).unwrap_or(false);
         oracle_pass = Some(ok);
         lines.push(format!("- 외부 오라클 `{cmd}`: {}", if ok { "통과" } else { "실패" }));

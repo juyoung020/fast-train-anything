@@ -73,6 +73,36 @@ fn p7_prompt_lint() {
 }
 
 #[test]
+fn q1_kart_wall_replay() {
+    case("q1_kart_wall_replay");
+}
+
+#[test]
+fn q1_no_vacuous_stop() {
+    case("q1_no_vacuous_stop");
+}
+
+#[test]
+fn q3_worker_request_from_worktree() {
+    case("q3_worker_request_from_worktree");
+}
+
+#[test]
+fn q3_replan_then_measure() {
+    case("q3_replan_then_measure");
+}
+
+#[test]
+fn q4_kbench_per_launch() {
+    case("q4_kbench_per_launch");
+}
+
+#[test]
+fn q4_mcp_registry_sync() {
+    case("q4_mcp_registry_sync");
+}
+
+#[test]
 fn every_case_has_a_test_and_fixtures() {
     let src = std::fs::read_to_string(file!()).unwrap();
     for (id, _, _) in tfa::preflight::CASES {

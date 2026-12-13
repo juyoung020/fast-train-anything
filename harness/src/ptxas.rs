@@ -202,9 +202,12 @@ pub fn compile_log(files: &[PathBuf], includes: &[PathBuf], sm: u32) -> Res<Stri
     for (i, f) in files.iter().enumerate() {
         let mut c = Command::new(&nv);
         c.envs(&env).args(["-cubin", "-std=c++17", "--expt-relaxed-constexpr", "-O3", "-Xptxas", "-v"]).arg(&arch);
+        if cfg!(windows) {
+            c.args(["-Xcompiler", "/utf-8"]);
+        }
         c.args(std::env::var("FTA_NVCC_FLAGS").unwrap_or_default().split_whitespace());
         for d in &inc {
-            c.arg(format!("-I{}", d.display()));
+            c.arg("-I").arg(d);
         }
         c.arg("-o").arg(tmp.join(format!("{i}.cubin"))).arg(f);
         let o = c.output().map_err(|e| format!("nvcc: {e}"))?;

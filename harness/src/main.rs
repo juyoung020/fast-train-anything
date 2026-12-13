@@ -356,15 +356,20 @@ fn log_cli(t0: std::time::Instant) {
     if matches!(e.tool.as_str(), "tfa_mcp" | "tfa_hook") {
         return;
     }
-    let project = project.unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
-    let role = std::env::var("TFA_ROLE").unwrap_or_else(|_| "cli".into());
+    let project = project.unwrap_or_else(cwd_project);
+    let role = std::env::var("FTA_ROLE").ok().filter(|r| !r.is_empty()).unwrap_or_else(|| "cli".into());
     let trigger = std::env::var("TFA_TRIGGER").ok();
     tfa::registry::log_usage(&project, &tfa::registry::Usage { role: &role, tool: &e.tool, ms: t0.elapsed().as_millis(), out_bytes: OUT_BYTES.load(std::sync::atomic::Ordering::Relaxed), trigger: trigger.as_deref(), cand_id: std::env::var("TFA_CAND_ID").ok() });
 }
 
+fn cwd_project() -> PathBuf {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    hook::outer_project(&cwd).unwrap_or(cwd)
+}
+
 fn real_main() -> i32 {
     let cli = Cli::parse();
-    let project = cli.project.clone().unwrap_or_else(|| std::env::current_dir().expect("cwd"));
+    let project = cli.project.clone().unwrap_or_else(cwd_project);
     let project = if project.is_absolute() { project } else { std::env::current_dir().expect("cwd").join(project) };
     let j = cli.json;
     let env = Env { project: project.clone(), root: cli.root.clone(), json: j };

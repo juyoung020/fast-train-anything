@@ -123,7 +123,7 @@ pub fn predict(gpu: &str, slot: Option<&str>, raw_us: f64) -> (f64, f64) {
     let cal = load_in(&data_dir(), gpu);
     match slot.and_then(|s| factor_of(&cal, s)).or_else(|| factor_of(&cal, "none").filter(|_| slot.is_none())) {
         Some(f) => (raw_us * f, f),
-        None => crate::gap::predict(gpu, slot, raw_us),
+        None => (raw_us, 1.0),
     }
 }
 

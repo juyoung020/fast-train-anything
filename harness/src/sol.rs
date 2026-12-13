@@ -202,7 +202,7 @@ pub fn concurrency(c: &Contract, cc: u32, sms: u32, l2_gbs: f64, measured: Optio
         };
         out.insert(k.name.clone(), json!({
             "blocks": o.blocks, "threads_per_block": o.threads, "blocks_per_sm": o.per_sm,
-            "waves": waves, "tail_pct": tail, "local_ws_bytes": ws, "l1_free_bytes": l1_free,
+            "waves": waves, "tail_pct": tail, "local_ws_bytes": ws, "l1_free_bytes": l1_free, "spill_bytes": m.map(|m| m.spill_store_bytes + m.spill_load_bytes),
             "l2_roundtrip_bound_us": l2_us, "co_resident": co,
         }));
     }
@@ -386,7 +386,7 @@ pub fn design(c: &Contract, ce: &Ceil) -> Res<(Vec<KernelBound>, f64, f64)> {
         let per = tb.max(tf).max(tl);
         let bound = if per == tl { "latency" } else if per == tf { "compute" } else { "memory" };
         total_launches += l;
-        ks.push(KernelBound { kernel: k.name.clone(), module: k.module.clone(), flops: flops * l, bytes: bytes * l, min_time_us: per * l, bound: bound.into() });
+        ks.push(KernelBound { kernel: k.name.clone(), module: k.module.clone(), flops: flops * l, bytes: bytes * l, min_time_us: per * l, bound: bound.into(), launches_per_step: l });
     }
     let sum_us: f64 = ks.iter().map(|k| k.min_time_us).sum();
     Ok((ks, sum_us * 1e-6, total_launches))
@@ -475,7 +475,7 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
         for k in v["kernels"].as_array_mut().into_iter().flatten() {
             let name = k["kernel"].as_str().unwrap_or("").to_string();
             let row = conc.get(&name).cloned().unwrap_or(J::Null);
-            for f in ["waves", "tail_pct", "local_ws_bytes", "l2_roundtrip_bound_us", "co_resident", "blocks", "blocks_per_sm"] {
+            for f in ["waves", "tail_pct", "local_ws_bytes", "l1_free_bytes", "spill_bytes", "l2_roundtrip_bound_us", "co_resident", "blocks", "blocks_per_sm"] {
                 k[f] = row[f].clone();
             }
         }
@@ -625,6 +625,7 @@ X: ret; }
         let ev_sync = cu!(cu, unsafe extern "system" fn(P) -> c_int, "cuEventSynchronize");
         let ev_elapsed = cu!(cu, unsafe extern "system" fn(*mut f32, P, P) -> c_int, "cuEventElapsedTime_v2", "cuEventElapsedTime");
         let launch = cu!(cu, unsafe extern "system" fn(P, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint, P, *mut *mut c_void, *mut *mut c_void) -> c_int, "cuLaunchKernel");
+        let coop = cu!(cu, unsafe extern "system" fn(P, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint, P, *mut *mut c_void) -> c_int, "cuLaunchCooperativeKernel");
         let cap_begin = cu!(cu, unsafe extern "system" fn(P, c_int) -> c_int, "cuStreamBeginCapture_v2", "cuStreamBeginCapture");
         let cap_end = cu!(cu, unsafe extern "system" fn(P, *mut P) -> c_int, "cuStreamEndCapture");
         let g_inst = cu!(cu, unsafe extern "system" fn(*mut P, P, u64) -> c_int, "cuGraphInstantiateWithFlags");
@@ -700,7 +701,11 @@ X: ret; }
                     } else {
                         vec![&mut o as *mut _ as _, &mut n as *mut _ as _]
                     };
-                    ck(launch(k, grid, 1, 1, block, 1, 1, 0, st, a.as_mut_ptr(), std::ptr::null_mut()), "launch")?;
+                    if grid_args {
+                        ck(coop(k, grid, 1, 1, block, 1, 1, 0, st, a.as_mut_ptr()), "cooperative launch")?;
+                    } else {
+                        ck(launch(k, grid, 1, 1, block, 1, 1, 0, st, a.as_mut_ptr(), std::ptr::null_mut()), "launch")?;
+                    }
                     ck(stream_sync(st), "sync")?;
                     let mut ns = 0u64;
                     ck(dtoh(&mut ns as *mut u64 as *mut c_void, out, 8), "dtoh")?;

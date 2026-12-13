@@ -625,7 +625,7 @@ fn lower_bound(c: &Contract, k: &Kernel, placed: &[Placed], sol: Option<&SolRepo
         let dev = sol.map(|s| s.device.name.clone()).unwrap_or_default();
         return vec![
             format!("Design lower bound (tfa sol, {dev}): {:.2} us per training step (all launches), {}-bound ({:.0} B, {:.0} FLOP).", kb.min_time_us, kb.bound, kb.bytes, kb.flops),
-            { let (p, r) = crate::gap::predict(&dev, Some(k.slot.as_str()).filter(|s| !s.is_empty()), kb.min_time_us);
+            { let (p, r) = crate::calib::predict(&dev, Some(k.slot.as_str()).filter(|s| !s.is_empty()), kb.min_time_us);
               format!("Predicted for the chosen design: {p:.2} us per step (bound x {r:.2}, this GPU's calibration for `{}` kernels).", k.slot) },
             "Brief: go below it. The bound assumes the contract's traffic; a slot that moves fewer bytes".into(),
             "(fuse, keep values in registers/smem, narrower storage where the contract allows) beats it.".into(),

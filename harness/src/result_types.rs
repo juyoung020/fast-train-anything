@@ -57,7 +57,8 @@ pub struct KernelBound {
     pub flops: f64,
     pub bytes: f64,
     pub min_time_us: f64,
-        pub bound: String,
+    pub bound: String,
+    pub launches_per_step: f64,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]

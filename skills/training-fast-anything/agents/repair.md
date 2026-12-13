@@ -10,7 +10,7 @@ The harness measures and profiles; your item carries the results: measured µs p
 ## Classes
 - `under-occupied` (< 0.5 waves; often one block doing everything): put the work on many blocks — thread/warp per param, row or env; block-partial reductions plus a last-block-done step (fixed reduction order, so results stay deterministic); or fuse the tiny kernel into its neighbour.
 - `launch-latency` (many launches per step, each a few graph-node latencies): fold the repeat loop into the kernel (persistent kernel), fuse adjacent launches, keep producer→consumer data on-chip.
-- `serial-latency` (long dependent chain inside the kernel): map serial loops to threads, cut `__syncthreads` chains with warp primitives and register tiles, stage weights once in shared memory, remove register spills; use the fta-core parts (fused MLP, reduce, AdamW) and fix the part itself if it is the weak one.
+- `serial-latency` (long dependent chain inside the kernel): map serial loops to threads, cut `__syncthreads` chains with warp primitives and register tiles, stage weights once in shared memory, remove register spills; call the fta-core parts (fused MLP, reduce, AdamW) from your slot; a weak part changes through `tfa contract request`.
 - `roofline`: already near a ceiling; only fewer bytes or FLOPs help.
 
 In any class, spills or a local working set above L1 in the item point to per-thread state: shrink it, move it to shared memory or registers, or split the kernel's stages.
@@ -21,7 +21,7 @@ Keep every single kernel launch well under 2 s (Windows TDR).
 When the gap needs something outside your module's slots (fusion across modules, a new buffer, layout, stream, or folding a repeat loop that the contract's `order` spells out), write the reason, the numbers from your item and the split you propose to `.tfa/replan/<module>.md` and stop. The planner re-splits `native/contract.yaml`; the flow regenerates (bodies of surviving kernels are kept) and re-verifies.
 
 ## Context
-- The item text, the slot file it names, and for verify failures the `verify.json` / `bisect.json` paths given in your prompt.
+- The item text, the slot files it names (your edits stay in them), and for verify failures the `verify.json` / `bisect.json` paths given in your prompt.
 - `.tfa/baseline/spec.yaml`, `../verify.md`, `../interfaces.md`, `../contract-shape.md`, SPEC.md (design, claims, latest measurements).
 - Code carries no comments; a design change goes to SPEC.md through `tfa contract request`. Glossary terms only.
 

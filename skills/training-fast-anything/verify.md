@@ -55,6 +55,6 @@ Failure output (≤ 10 lines): `FAIL <layer> <module>.<case> buffer=… env=… 
 - Only an authoritative `tfa verify` raises `pass`: full case set (no `--case`, no `--fast`), no flags off, no replay. A case passes only when all its variants (visible, env, every held-out seed) pass.
 - `--fast` (deterministic half of each module's cases, no held-out, L1 only) and `--case <c>[#env]` can only clear `pass`.
 - Runs with `--flags-off` or `--replay`, and every `tfa bisect` trial, never write it.
-- Its sha is kept in `.tfa/status.sha256`; a status changed by anyone else is reset to all-fail on the next run.
+- Its sha is kept in `.tfa/status.sha256` (another `--status` file keeps it next to itself as `<file>.sha256`); a status changed by anyone else is reset to all-fail on the next run.
 
 `tfa bisect --flags all` narrows a failure to the minimal set of `FTA_OFF` flags and the fastest passing build; `tfa bisect --modules all` replays the other modules to isolate the failing one.

@@ -47,7 +47,14 @@ fn cwd_of(input: &Value) -> PathBuf {
     input["cwd"].as_str().map(PathBuf::from).or_else(|| std::env::current_dir().ok()).unwrap_or_default()
 }
 
+pub fn outer_project(cwd: &Path) -> Option<PathBuf> {
+    cwd.ancestors().find(|a| a.file_name().is_some_and(|n| n == ".tfa")).and_then(Path::parent).map(Path::to_path_buf)
+}
+
 pub fn project_of(cwd: &Path) -> Option<PathBuf> {
+    if let Some(p) = outer_project(cwd) {
+        return Some(p);
+    }
     let mut d = cwd.to_path_buf();
     loop {
         if d.join(".tfa").is_dir() {
@@ -301,6 +308,9 @@ fn stop_check(input: &Value, role: &str) -> Option<String> {
         return None;
     }
     let module = std::env::var("FTA_MODULE").unwrap_or_default();
+    if !module.is_empty() && project.join(format!(".tfa/replan/{module}.md")).exists() {
+        return None;
+    }
     let build_dir = [cwd.clone(), project.join("native")].into_iter().find(|d| d.join("Cargo.toml").exists()).unwrap_or(cwd.clone());
     let build = std::env::var("FTA_HOOK_BUILD").unwrap_or_else(|_| "cargo build --release --quiet".into());
     match shell(&build, &build_dir) {
@@ -310,7 +320,8 @@ fn stop_check(input: &Value, role: &str) -> Option<String> {
     }
     let verify = std::env::var("FTA_HOOK_VERIFY").unwrap_or_else(|_| {
         let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "tfa".into());
-        let run = build_dir.join(if cfg!(windows) { "run.cmd" } else { "run" });
+        let app = build_dir.join("target/release").join(format!("fta-app{}", std::env::consts::EXE_SUFFIX));
+        let run = if app.exists() { app } else { build_dir.join(if cfg!(windows) { "run.cmd" } else { "run" }) };
         let own = |n: &str| format!("\"{}\"", build_dir.join(n).display());
         let io = if build_dir != project.join("native") {
             format!(" --in-dir {} --out-dir {} --status {} --out {}", own("verify_in"), own("verify_out"), own("status.json"), own("verify.json"))

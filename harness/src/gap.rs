@@ -38,7 +38,7 @@ pub fn menu(class: &str) -> Vec<&'static str> {
             "remove serial loops over independent items: map them to threads/warps",
             "cut block-wide __syncthreads chains: warp-level primitives, register tiles, fewer dependent stages",
             "keep operands on-chip (weights in smem once per launch, activations in registers)",
-            "use the fta-core fused MLP / reduce / AdamW parts instead of hand loops; fix the part if it is the weak one",
+            "call the fta-core fused MLP / reduce / AdamW parts instead of hand loops; a weak part changes through `tfa contract request`",
             "remove register spills (launch_bounds, smaller tiles)",
         ],
         "roofline" => vec![
@@ -115,7 +115,8 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
         let tensor = tensor_pct(&sr);
         let roof = sr["bw_pct"].as_f64().unwrap_or(0.0).max(sr["flops_pct"].as_f64().unwrap_or(0.0)).max(tensor.unwrap_or(0.0));
         let w = waves.get(&k).copied();
-        let class = if roof >= 60.0 {
+        let spills = spill.contains_key(&k) || b["spill_bytes"].as_f64().is_some_and(|x| x > 0.0);
+        let class = if roof >= 60.0 && !spills && us <= crate::judge::ROOFLINE_MAX_X * bound {
             "roofline"
         } else if w.is_some_and(|w| w < 0.5) {
             "under-occupied"
@@ -264,56 +265,4 @@ mod real {
         for (m, t) in super::items(&g) { println!("== {m}\n{t}"); }
         println!("{}", serde_json::to_string_pretty(&g["step"]).unwrap());
     }
-}
-
-pub fn calib_file(gpu: &str) -> std::path::PathBuf {
-    let n: String = gpu.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-    crate::sol::cache_dir().join("calib").join(format!("{n}.json"))
-}
-
-fn median(v: &[f64]) -> f64 {
-    let mut s = v.to_vec();
-    s.sort_by(|a, b| a.total_cmp(b));
-    if s.is_empty() { 1.0 } else { s[s.len() / 2] }
-}
-
-pub fn calibrate(project: &Path, gap_path: &Path) -> Res<J> {
-    let g: J = serde_json::from_str(&std::fs::read_to_string(gap_path).map_err(|e| format!("{}: {e}", gap_path.display()))?).map_err(|e| e.to_string())?;
-    let sol: J = serde_json::from_str(&std::fs::read_to_string(project.join(".tfa/sol.json")).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let gpu = sol["device"]["name"].as_str().unwrap_or("unknown").to_string();
-    let c = Contract::load(&project.join("native/contract.yaml"))?;
-    let slot: BTreeMap<String, String> = c.kernels.iter().map(|k| (k.name.clone(), if k.slot.is_empty() { "none".to_string() } else { k.slot.clone() })).collect();
-    let f = calib_file(&gpu);
-    let mut cal: J = std::fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({"gpu": gpu, "by_slot": {}}));
-    let tag = format!("{}#{}", project.display(), g["step_us"]);
-    let mut seen = 0;
-    for r in g["kernels"].as_array().into_iter().flatten() {
-        let (Some(m), Some(b)) = (r["measured_us_per_step"].as_f64(), r["bound_us"].as_f64()) else { continue };
-        if b <= 0.0 || m <= 0.0 { continue; }
-        let k = r["kernel"].as_str().unwrap_or("");
-        let s = slot.get(k).cloned().unwrap_or_else(|| "none".into());
-        let e = &mut cal["by_slot"][&s];
-        if !e.is_object() { *e = json!({"samples": []}); }
-        let arr = e["samples"].as_array_mut().unwrap();
-        arr.retain(|x| x["tag"] != json!(format!("{tag}/{k}")));
-        arr.push(json!({"tag": format!("{tag}/{k}"), "ratio": m / b, "us_per_launch": r["us_per_launch"]}));
-        let n = arr.len();
-        if n > 32 { arr.drain(0..n - 32); }
-        let ratios: Vec<f64> = arr.iter().filter_map(|x| x["ratio"].as_f64()).collect();
-        e["ratio"] = json!(median(&ratios));
-        seen += 1;
-    }
-    let all: Vec<f64> = cal["by_slot"].as_object().map(|o| o.values().filter_map(|v| v["ratio"].as_f64()).collect()).unwrap_or_default();
-    cal["ratio_all"] = json!(median(&all));
-    cal["rule"] = json!("ratio = measured / design bound per kernel (median of the last 32 end measurements per slot kind); tfa sol multiplies each kernel's bound by it for predicted_us");
-    if let Some(p) = f.parent() { let _ = std::fs::create_dir_all(p); }
-    crate::util::write_json(&f, &cal)?;
-    Ok(json!({"file": f.display().to_string(), "summary": {"kernels": seen, "ratio_all": cal["ratio_all"],
-        "by_slot": cal["by_slot"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v["ratio"].clone())).collect::<serde_json::Map<_, _>>())}}))
-}
-
-pub fn predict(gpu: &str, slot: Option<&str>, bound_us: f64) -> (f64, f64) {
-    let cal: J = std::fs::read_to_string(calib_file(gpu)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(J::Null);
-    let r = slot.and_then(|s| cal["by_slot"][s]["ratio"].as_f64()).or(cal["ratio_all"].as_f64()).unwrap_or(1.0);
-    (bound_us * r, r)
 }

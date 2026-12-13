@@ -261,7 +261,7 @@ fn flow_routes_audit_items_to_owner_module() {
     let p = project("audit");
     p.findings(1, json!([slot_finding("sim_step", "register-spill"), slot_finding("observe", "small-kernel-launch-bound")]));
     let (_, flow) = p.go(1);
-    assert_eq!(agents(&flow, "repair"), ["sim", "sim"], "slot finding -> owner module's repair agent, re-dispatched once when it changes nothing");
+    assert!(agents(&flow, "repair").is_empty(), "a replan in the round drops its slot repairs: the flow measures first");
     assert!(agents(&flow, "planner").contains(&"replan".to_string()), "structural finding -> planner re-plan");
     let au: J = serde_json::from_str(&std::fs::read_to_string(p.dir.join(".tfa/final/rounds/r0/audit.json")).unwrap()).unwrap();
     assert_eq!(au["items"]["sim"][0]["level"], "slot");

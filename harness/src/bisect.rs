@@ -134,10 +134,11 @@ pub fn run(env: &Env, a: &BisectArgs) -> Res<Outcome> {
             ("flags", pick(a.flags.as_deref().unwrap_or("all"), all)?)
         }
     };
+    let bin = if a.run == std::path::Path::new(paths::RUN) { crate::kbench::native_bin(env, &None) } else { a.run.clone() };
     let mut n = 0usize;
     let mut trial = |off: &[String], rep: &[String]| -> Res<bool> {
         n += 1;
-        let mut va = verify_args(&a.run, &a.layers, &a.contract, n);
+        let mut va = verify_args(&bin, &a.layers, &a.contract, n);
         va.flags_off = if off.is_empty() { None } else { Some(off.join(",")) };
         va.replay = rep.to_vec();
         let r = crate::verify::verify(env, &va, false)?;

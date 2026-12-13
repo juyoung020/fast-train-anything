@@ -72,6 +72,23 @@ fn command(step: &Path) -> Option<Command> {
     Some(c)
 }
 
+pub const STEP_TIMEOUT_S: f64 = 300.0;
+
+fn run_step(c: &mut std::process::Command, project: &Path) -> Result<(bool, String), String> {
+    let log = std::env::temp_dir().join(format!("tfa_spec_step_{}_{}.log", std::process::id(), crate::util::now()));
+    let f = std::fs::File::create(&log).map_err(|e| e.to_string())?;
+    let f2 = f.try_clone().map_err(|e| e.to_string())?;
+    let mut ch = c.current_dir(project).stdout(f).stderr(f2).stdin(std::process::Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    let secs = std::env::var("FTA_SPEC_STEP_TIMEOUT").ok().and_then(|v| v.parse().ok()).unwrap_or(STEP_TIMEOUT_S);
+    let st = crate::util::wait_timeout(&mut ch, secs);
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    let _ = std::fs::remove_file(&log);
+    match st {
+        Some(s) => Ok((s.success(), text)),
+        None => Ok((false, format!("{text}\ntimed out after {secs} s (FTA_SPEC_STEP_TIMEOUT)"))),
+    }
+}
+
 pub fn run(env: &Env, only: Option<&str>) -> Res<Outcome> {
     let project = std::path::absolute(&env.project).map_err(|e| e.to_string())?;
     let spec = project.join(paths::SPEC_DOC);
@@ -106,13 +123,9 @@ pub fn run(env: &Env, only: Option<&str>) -> Res<Outcome> {
             problems.push(format!("{}: no runner (use .py .sh .cmd .ps1, or a dir with Cargo.toml / run.py / run.sh)", rel(s)));
             continue;
         };
-        let o = c.current_dir(&project).output();
-        let (ok, tail) = match &o {
-            Ok(o) => (o.status.success(), {
-                let t = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-                t.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").to_string()
-            }),
-            Err(e) => (false, e.to_string()),
+        let (ok, tail) = match run_step(&mut c, &project) {
+            Ok((ok, t)) => (ok, t.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").to_string()),
+            Err(e) => (false, e),
         };
         if !ok {
             problems.push(format!("{} fails: {}", rel(s), crate::util::clip(&tail, 90)));

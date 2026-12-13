@@ -476,7 +476,9 @@ pub fn project_checks(c: &Contract, project: &Path, root: &Path, cpath: &Path) -
     let sol: serde_json::Value = std::fs::read_to_string(project.join(paths::SOL)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let sm = sol["device"]["sm"].as_u64().unwrap_or(0) as u32;
     let mut out = resources(c, sm);
-    if let Some(m) = crate::ptxas::load(project) {
+    let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let current = mtime(&project.join(crate::ptxas::RESOURCES)) >= mtime(cpath);
+    if let Some(m) = crate::ptxas::load(project).filter(|_| current) {
         out.extend(measured_resources(c, &m));
     }
     for u in &c.unknowns {

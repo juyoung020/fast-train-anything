@@ -302,9 +302,21 @@ pub fn run(env: &Env, a: &NativeNewArgs) -> Res<Outcome> {
         write(&out.join(&d).join("build.rs"), &mod_build.replace("{{gen_header}}", &format!("{}gen/contract_gen.cuh", "../".repeat(depth))))?;
     }
     let (mut gen_n, mut slots_new, mut slots_kept) = (0, 0, 0);
+    let old_h = std::fs::read_to_string(out.join("gen/contract_gen.cuh")).unwrap_or_default();
+    let new_h = files.iter().find(|f| f.path == "gen/contract_gen.cuh").map(|f| f.content.clone()).unwrap_or_default();
+    let args_of = |h: &str, f: &str| -> Option<String> {
+        let k = Path::new(f).file_stem()?.to_str()?;
+        let head = format!("struct {}Args {{", codegen::camel(k));
+        let a = h.find(&head)?;
+        Some(h[a..a + h[a..].find("};")?].to_string())
+    };
+    let mut slots_reset = vec![];
     for f in &files {
         let p = out.join(&f.path);
-        if f.slot && p.exists() {
+        let changed = f.slot && args_of(&old_h, &f.path).is_some_and(|o| Some(o) != args_of(&new_h, &f.path));
+        if changed && p.exists() {
+            slots_reset.push(f.path.clone());
+        } else if f.slot && p.exists() {
             slots_kept += 1;
             continue;
         }
@@ -328,6 +340,9 @@ pub fn run(env: &Env, a: &NativeNewArgs) -> Res<Outcome> {
         cases,
         codegen::slot_modules(&c).len()
     )];
+    if !slots_reset.is_empty() {
+        text.push(format!("argument structs changed, slots regenerated empty: {}", slots_reset.join(", ")));
+    }
     let committed = commit_all(&out, if slots_kept > 0 { "tfa native new --force (regenerated from contract)" } else { "tfa native new" })?;
     let mut wts = vec![];
     if a.worktrees {
