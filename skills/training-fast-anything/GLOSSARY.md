@@ -27,6 +27,7 @@ Each principle, then how FTA applies it.
 14. Let measurement pick between close designs. When bounds cannot separate two designs, both are built and the end measurement keeps the faster; the loser is deleted. FTA: CR-19.
 15. Many tools behind, few in front. A wide set of measurement and verification tools is an asset; each agent sees a small, role-scoped set with a clear "use when", and a tool earns its place by evidence: a fault only it catches or a decision it changed. FTA: CR-22, CR-23.
 16. Subtract as often as you add. Slop grows from tools that only add (each workaround leaves code behind), from pressure past what can be checked, and by compounding (the next agent copies what it sees). FTA: workarounds are rejected (CR-17, CR-20); every round reports lines added and removed and deletion is a valid repair (CR-24); code is regenerated from the spec, so only clean patterns are there to copy; comments are absent, so nothing stale protects dead code from deletion.
+17. Ask open questions where strategy is decided; let numbers close them. Open questions draw out breadth (designs nobody named); bounds, measurement and the subtraction rule pick one and delete the rest. FTA: planner and replan get the open question from the harness and answer with scored candidate designs (CR-25); workers and repairs get closed tasks.
 
 ## Terms
 
@@ -125,6 +126,9 @@ _Avoid_: implementer, coder
 
 **Repair** {#repair}: an opt-in agent that resolves one verify failure or speed gap; may build and run its module's L1.
 _Avoid_: fixer, debugger
+
+**Candidate design** {#candidate-design}: one answer to the planner's open question: a contract patch with what it deletes, evidence and risk, scored by `tfa sol`; at most one survives, or two as variants.
+_Avoid_: proposal, option, alternative
 
 **Variant** {#variant}: one of at most two designs of the same kernel, built as sibling symbols and selected by `FTA_VARIANT`; the end measurement keeps one.
 _Avoid_: feature flag, A/B branch
