@@ -34,6 +34,12 @@ Each principle, then how FTA applies it.
 **Reference** {#reference}: the user's existing training program. Frozen: read by the planner and the spec-keeper. Its outputs are the truth or, through an external oracle, the judge.
 _Avoid_: original code, legacy code, old version, baseline code
 
+**Rebuild mode** {#rebuild-mode}: the reference uses a framework, so FTA designs a new native program from the spec.
+_Avoid_: rewrite mode
+
+**Evolve mode** {#evolve-mode}: the reference is already native (C++, Rust, CUDA), so FTA changes it in place under the same bounds, judge and verify.
+_Avoid_: patch mode, refactor mode
+
 **Native program** {#native-program}: the new program FTA builds from the spec and contract (Rust host + CUDA kernels) under `native/`, designed from the spec.
 _Avoid_: port, rewrite, patched version
 
