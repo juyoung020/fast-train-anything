@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-14
+
+### Added
+- `tfa native lint` 규칙 `loop-rng-direct`: 루프 커널이 `fta_rng_at` 없이 기록된 난수(`.injected[`)를 직접 읽으면 잡음
+- 결정론 검사 출력에 버퍼별 해시를 넣어, 실패 시 어느 버퍼가 다른지 이름으로 알려 줌
+
+### Changed
+- 모든 에이전트 프롬프트 맨 앞에 GPU 기본 원칙 B1~B9와 함께 최적화 순서 P1~P7도 넣음 (예전엔 GLOSSARY.md 참조 한 줄뿐이라 planner가 못 볼 수 있었음)
+- 첫 설계의 온톨로지 검색에 과제 지시문을 넣지 않음 (MoE 같은 무관한 기법이 끌려오던 문제), judge 이유가 있는 재설계 때만 씀
+
+### Fixed
+- 루프 커널(`loop:`) L2 검증: 한 번 실행에 쓰는 모든 행을 기록하고(예전엔 첫 행만), 난수 호출 번호를 루프 횟수만큼 올림 — 카트폴 재실증에서 맞는 코드도 1스텝에서 실패하던 원인
+- 루프 커널 난수 주입: 호출마다 개수가 다른 기록(끝난 환경만 리셋)을 (시작 위치, 개수) 표로 넘기고, 원본이 하지 않은 호출·기록보다 많은 뽑기는 Philox로 (예전엔 균등 분할 가정·NaN 채움으로 첫 리셋과 지평 이후에 어긋남)
+- L2 재생(bisect) 때 경계 텐서가 없는 커널(셔플 등)도 실제로 실행: 예전엔 건너뛰어 순열 버퍼가 쓰레기로 남고, 다음 커널이 그 인덱스로 범위 밖을 읽어 CUDA 700과 NVIDIA 드라이버 오류(이벤트 153)가 났음
+- 지평 이후 출력이 NaN이면 분포 차이(KS 1.0) 대신 그 스텝과 이유를 바로 알려 줌
+
 ## [0.12.0] - 2026-12-14
 
 ### Added
@@ -252,7 +268,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.9.0...v0.10.0

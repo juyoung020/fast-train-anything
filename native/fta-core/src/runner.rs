@@ -560,8 +560,14 @@ pub fn main_with<S: Slots>(slots: &S, args: &[String], flags: u64) -> i32 {
                 if let Some(d) = &job {
                     let n = r.slots.arena_bytes();
                     let img = r.ctx.download(r.s(), r.arena.get(r.main).slice(0, n))?;
-                    let h = img.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3));
-                    std::fs::write(d.join(format!("outputs_{}.txt", std::process::id())), format!("seed {} steps {} bytes {n} fnv1a {h:016x}\n", o.seed, o.steps)).map_err(|e| Error(e.to_string()))?;
+                    let fnv = |s: &[u8]| s.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3));
+                    let mut t = format!("seed {} steps {} bytes {n} fnv1a {:016x} regions {}\n", o.seed, o.steps, fnv(&img), option_env!("FTA_NVCC_FLAGS").is_some_and(|f| f.contains("FTA_REGIONS")));
+                    for b in r.slots.buffers() {
+                        if b.offset + b.bytes <= img.len() {
+                            t += &format!("buf {} {:016x}\n", b.name, fnv(&img[b.offset..b.offset + b.bytes]));
+                        }
+                    }
+                    std::fs::write(d.join(format!("outputs_{}.txt", std::process::id())), t).map_err(|e| Error(e.to_string()))?;
                 }
                 Ok(format!(
                     "fta-final: {} steps in {:.1} ms = {:.1} steps/s; graph {} nodes, 1 launch/step, host syncs in steps {}",

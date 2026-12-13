@@ -1159,7 +1159,14 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64, error: Op
             let e = pools.entry(base).or_default();
             e.1.extend(keep(hi.to_f64()));
             match got {
-                Some(g) if g.numel() == hi.numel() => e.0.extend(keep(g.to_f64())),
+                Some(g) if g.numel() == hi.numel() => {
+                    let gv = keep(g.to_f64());
+                    let hv = keep(hi.to_f64());
+                    if m.is_none() && gv.iter().zip(&hv).any(|(a, b)| !a.is_finite() && b.is_finite()) {
+                        m = Some(mk(tn, format!("non-finite output at step {c} after the horizon {horizon} where the reference is finite -> a draw, reset or division with no value there")));
+                    }
+                    e.0.extend(gv);
+                }
                 _ => {
                     if m.is_none() {
                         m = Some(mk(tn, "step output missing after the horizon -> the binary must keep recording".into()));

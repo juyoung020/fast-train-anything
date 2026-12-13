@@ -364,7 +364,7 @@ impl<'a> Flow<'a> {
 
     fn plan(&mut self, task_key: &str, task: String) -> Res<bool> {
         let mut extra = String::new();
-        let menu = self.design_context(&task);
+        let menu = self.design_context(if task_key == "plan" { "" } else { task.as_str() });
         for round in 0..3 {
             let t = format!("{task}{menu}{}{extra}", self.spec_context());
             let job = Job { role: "planner", key: task_key.into(), cwd: self.env.project.clone(), prompt: self.prompt("planner", None, &t), round };
@@ -1240,13 +1240,19 @@ Your worktree now holds main merged under your version of each conflicting hunk;
 
 pub fn gpu_basics(root: &Path) -> String {
     let md = std::fs::read_to_string(root.join("skills/training-fast-anything/GLOSSARY.md")).unwrap_or_default();
-    let lines: Vec<String> = crate::glossary::section(&md, Some("GPU basics")).into_iter()
-        .filter(|l| l.starts_with("- B"))
-        .map(|l| l.split(" Check:").next().unwrap_or(l).trim_start_matches("- ").to_string()).collect();
-    if lines.is_empty() {
-        return String::new();
+    let pick = |sec: &str, pre: &str| -> Vec<String> {
+        crate::glossary::section(&md, Some(sec)).into_iter().filter(|l| l.starts_with(pre))
+            .map(|l| l.split(" Check:").next().unwrap_or(l).trim_start_matches("- ").to_string()).collect()
+    };
+    let (b, p) = (pick("GPU basics", "- B"), pick("GPU optimization order", "- P"));
+    let mut s = String::new();
+    if !b.is_empty() {
+        s += &format!("GPU basics:\n{}\n\n", b.join("\n"));
     }
-    format!("GPU basics:\n{}\n\n", lines.join("\n"))
+    if !p.is_empty() {
+        s += &format!("GPU optimization order (work in this order):\n{}\n\n", p.join("\n"));
+    }
+    s
 }
 
 pub fn error_lines(text: &str) -> Vec<String> {

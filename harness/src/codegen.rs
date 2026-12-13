@@ -221,7 +221,9 @@ pub fn l2_outputs(c: &Contract) -> BTreeMap<String, Vec<(String, String)>> {
                 continue;
             }
             let name = truth.split('@').next().unwrap_or(truth).to_string();
+            let looped = c.kernel(&cs.run[0]).is_some_and(|k| k.loop_dim.is_some());
             let key = match key.split_once('[') {
+                Some((b, _)) if looped => format!("{b}[*]"),
                 Some((b, r)) if r.trim_end_matches(']').parse::<i64>().ok() == Some(cs.index) => format!("{b}[idx]"),
                 _ => key.clone(),
             };
@@ -319,7 +321,7 @@ pub fn cuh(c: &Contract, placed: &[Placed], arena: u64) -> Res<String> {
           // kernel's calls per step, plus the repeat index for kernels inside a repeat - so each replay of\n\
           // the captured graph draws fresh numbers in the reference's call order. Never use a host value.\n";
     s += "static __device__ __forceinline__ unsigned long long fta_rng_call(const FtaRng& r, const FtaStepCtl* ctl, long long idx,\n    unsigned long long calls_per_step, bool in_repeat) {\n    if (r.injected) return r.call;\n    return (ctl ? ctl->step : 0ull) * calls_per_step + (in_repeat ? (unsigned long long)idx : 0ull);\n}\n\n";
-    s += "static __device__ __forceinline__ FtaRng fta_rng_at(const FtaRng& r, long long loop, long long it) {\n    FtaRng o = r;\n    if (r.injected) {\n        const unsigned long long per = r.injected_n / (unsigned long long)loop;\n        o.injected = r.injected + (unsigned long long)it * per;\n        o.injected_n = per;\n        o.call = r.call + (unsigned long long)it;\n    }\n    return o;\n}\n\n";
+    s += "static __device__ __forceinline__ FtaRng fta_rng_at(const FtaRng& r, long long loop, long long it) {\n    FtaRng o = r;\n    if (r.injected) {\n        const double n = r.injected[2 * it + 1];\n        o.injected = n < 0.0 ? nullptr : r.injected + 2 * loop + (unsigned long long)r.injected[2 * it];\n        o.injected_n = n < 0.0 ? 0ull : (unsigned long long)n;\n        o.call = r.call + (unsigned long long)it;\n    }\n    return o;\n}\n\n";
     s += "// ---- one argument struct and launcher per kernel (fields: buffers in contract order, then idx, flags, rng)\n";
     for k in &c.kernels {
         let (st, sz) = args_struct_c(c, k)?;
@@ -701,7 +703,7 @@ pub fn slot_file(c: &Contract, k: &Kernel, placed: &[Placed], ctx: &Ctx) -> Res<
     }
     if !k.rng.is_empty() {
         if k.loop_dim.is_some() {
-            h.push(format!("RNG sites: {}. Iteration `it`: FtaRng ri = fta_rng_at(rng_<site>, FTA_{u}_LOOP, it); call number fta_rng_call(ri, ctl, idx * FTA_{u}_LOOP + it, FTA_{u}_CALLS_PER_STEP, true)", k.rng.join(", "), u = upper(&k.name)));
+            h.push(format!("RNG sites: {}. Iteration `it`: FtaRng ri = fta_rng_at(rng_<site>, FTA_{u}_LOOP, it), then read ri.injected[0..ri.injected_n) when ri.injected is set and the draw index is below ri.injected_n, and Philox otherwise (each iteration has its own count; never index rng_<site>.injected directly); call number fta_rng_call(ri, ctl, idx * FTA_{u}_LOOP + it, FTA_{u}_CALLS_PER_STEP, true)", k.rng.join(", "), u = upper(&k.name)));
         } else {
             h.push(format!("RNG sites: {}. Call number: fta_rng_call(rng_<site>, ctl, idx, FTA_{u}_CALLS_PER_STEP, FTA_{u}_RNG_IN_REPEAT)", k.rng.join(", "), u = upper(&k.name)));
         }

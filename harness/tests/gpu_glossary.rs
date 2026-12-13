@@ -31,7 +31,8 @@ fn has_word(hay: &str, w: &str) -> bool {
 fn gpu_basics_fit_the_prompt() {
     let b = tfa::agent_native::gpu_basics(&root());
     assert_eq!(b.lines().filter(|l| l.starts_with('B')).count(), 9, "{b}");
-    assert!(b.len() < 1024, "{} bytes", b.len());
+    assert_eq!(b.lines().filter(|l| l.starts_with('P')).count(), 7, "{b}");
+    assert!(b.len() < 2048, "{} bytes", b.len());
     assert!(!b.contains("Check:"));
 }
 

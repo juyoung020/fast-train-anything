@@ -118,16 +118,22 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
                 a.call = *c;
                 let rel = Path::new(&self.rng_dir).join(format!("seed{seed}.safetensors"));
                 let f = self.file(&rel).ok();
-                let first = f.as_ref().and_then(|f| f.get(&format!("{site}@{c}")).cloned());
-                if let Some(t) = first {
-                    let mut v = t.f64s();
-                    let per = v.len();
-                    for i in 1..loop_n {
-                        match f.as_ref().and_then(|f| f.get(&format!("{site}@{}", c + i))) {
-                            Some(t) => v.extend(t.f64s()),
-                            None => v.extend(std::iter::repeat(f64::NAN).take(per)),
-                        }
+                let draws = |i: u64| f.as_ref().and_then(|f| f.get(&format!("{site}@{}", c + i))).map(|t| t.f64s());
+                let v = if loop_n > 1 && f.is_some() {
+                    let mut table = vec![];
+                    let mut data = vec![];
+                    for i in 0..loop_n {
+                        let d = draws(i);
+                        table.push(data.len() as f64);
+                        table.push(d.as_ref().map_or(-1.0, |d| d.len() as f64));
+                        data.extend(d.unwrap_or_default());
                     }
+                    table.extend(data);
+                    Some(table)
+                } else {
+                    draws(0)
+                };
+                if let Some(v) = v {
                     let mut ar = Arena::new(self.ctx());
                     ar.set_redzones(false);
                     let b = ar.alloc::<f64>("rng", v.len().max(1))?;
@@ -232,8 +238,9 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
         let mut calls: BTreeMap<String, u64> = BTreeMap::new();
         let mut site_calls: BTreeMap<String, u64> = BTreeMap::new();
         for &k in self.r.slots.setup() {
-            for s in self.r.slots.kernels()[k].rng {
-                *site_calls.entry(s.to_string()).or_default() += 1;
+            let kd = &self.r.slots.kernels()[k];
+            for s in kd.rng {
+                *site_calls.entry(s.to_string()).or_default() += kd.loop_n.max(1) as u64;
             }
         }
         let order = self.r.slots.order().to_vec();
@@ -271,7 +278,7 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
                         };
                         t.contains_key(&format!("{name}@{last}"))
                     });
-                    let replayed = self.replay.iter().any(|m| m == kd.module) && rtruth.is_none_or(recorded);
+                    let replayed = !outs.is_empty() && self.replay.iter().any(|m| m == kd.module) && rtruth.is_none_or(recorded);
                     if replayed {
                         let t = rtruth.ok_or(Error(format!("replay {}: no verify_in/replay/truth|heldout/seed{}.safetensors", kd.module, case.seed)))?;
                         let mut img = self.download_image()?;
@@ -302,7 +309,7 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
                         self.r.launch(k, idx, &rng, self.r.s())?;
                         self.s().sync()?;
                         for s in kd.rng {
-                            *site_calls.entry(s.to_string()).or_default() += 1;
+                            *site_calls.entry(s.to_string()).or_default() += kd.loop_n.max(1) as u64;
                         }
                     }
                     if !outs.is_empty() {

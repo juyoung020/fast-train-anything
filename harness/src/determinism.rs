@@ -331,7 +331,18 @@ pub fn from_job(dir: &Path) -> Outcome {
     if rows.len() < 2 {
         return Outcome::new("skip", data, format!("determinism: {} of 2 launches (timeline pass, clean end-check launch) wrote outputs in {}; not measured", rows.len(), dir.display()));
     }
+    let head = |t: &str| t.lines().next().unwrap_or("").to_string();
+    let bufs = |t: &str| -> std::collections::BTreeMap<String, String> { t.lines().filter_map(|l| l.strip_prefix("buf ")).filter_map(|l| l.split_once(' ')).map(|(a, b)| (a.to_string(), b.to_string())).collect() };
     let equal = rows.iter().all(|r| r.1 == rows[0].1);
+    let differ: Vec<String> = if equal { vec![] } else {
+        let b0 = bufs(&rows[0].1);
+        let mut d: Vec<String> = rows[1..].iter().flat_map(|r| { let b = bufs(&r.1); b0.iter().filter(|(k, v)| b.get(*k).is_some_and(|x| x != *v)).map(|(k, _)| k.clone()).collect::<Vec<_>>() }).collect();
+        d.sort();
+        d.dedup();
+        d
+    };
+    let mut data = data;
+    data["differing_buffers"] = json!(differ);
     Outcome::new(if equal { "pass" } else { "fail" }, data, format!("determinism: the {} launches (timeline pass, clean end-check launch; same seed) {}", rows.len(),
-        if equal { "wrote equal outputs".to_string() } else { format!("wrote different outputs: {}", rows.iter().map(|r| r.1.clone()).collect::<Vec<_>>().join(" vs ")) }))
+        if equal { "wrote equal outputs".to_string() } else { format!("wrote different outputs: {}{}", rows.iter().map(|r| head(&r.1)).collect::<Vec<_>>().join(" vs "), if differ.is_empty() { String::new() } else { format!("; buffers that differ: {}", differ.join(", ")) }) }))
 }

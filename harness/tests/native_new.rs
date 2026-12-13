@@ -311,3 +311,14 @@ fn rng_call_advances_with_device_step_in_graph() {
     assert_eq!(v, vec![0.0, 128.0, 1.0, 128.0, 2.0, 128.0], "{log}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn loop_kernel_records_every_row_per_launch() {
+    let mut c = Contract::load(&fixture("contract.yaml")).unwrap();
+    let before = tfa::codegen::l2_outputs(&c);
+    assert!(before["observe"].iter().any(|(t, k)| t == "observe/out/0" && k == "obs_buf[idx]"), "{before:?}");
+    let k = c.kernels.iter_mut().find(|k| k.name == "observe").unwrap();
+    k.loop_dim = Some("t_len".into());
+    let after = tfa::codegen::l2_outputs(&c);
+    assert!(after["observe"].iter().any(|(t, k)| t == "observe/out/0" && k == "obs_buf[*]"), "{after:?}");
+}

@@ -63,6 +63,18 @@ pub fn host_copies(rel: &str, text: &str) -> Vec<LintHit> {
     out
 }
 
+pub fn loop_rng_direct(rel: &str, text: &str) -> Vec<LintHit> {
+    let looped = Regex::new(r"\bFTA_\w+_LOOP\b").unwrap();
+    if !looped.is_match(text) || text.contains("fta_rng_at(") {
+        return vec![];
+    }
+    text.lines()
+        .enumerate()
+        .filter(|(_, l)| code_only(l).contains(".injected["))
+        .map(|(i, l)| LintHit { file: rel.into(), line: i as u32 + 1, rule: "loop-rng-direct".into(), text: format!("loop kernel reads injected draws directly; take iteration `it` through fta_rng_at(rng, FTA_<K>_LOOP, it), which carries each call's own offset and count: {}", l.trim().chars().take(120).collect::<String>()) })
+        .collect()
+}
+
 pub fn shared_barriers(rel: &str, text: &str) -> Vec<LintHit> {
     let decl = Regex::new(r"__shared__[^;\[]*?\b([A-Za-z_]\w*)\s*\[").unwrap();
     let barrier = Regex::new(r"__syncthreads|__syncwarp|\.sync\s*\(|\bbarrier\b|__barrier_sync|cuda::barrier|\bgrid\.sync").unwrap();
@@ -156,6 +168,7 @@ pub fn lint(dir: &Path, only: &[PathBuf], reference_root: Option<&Path>) -> Lint
             }
             if ["cu", "cuh"].contains(&ext.as_str()) {
                 hits.extend(shared_barriers(&rel, &text));
+                hits.extend(loop_rng_direct(&rel, &text));
             }
         }
         for (i, line) in text.lines().enumerate() {

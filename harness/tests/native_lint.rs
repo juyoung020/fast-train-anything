@@ -61,3 +61,11 @@ fn clean_on_fixture() {
     assert!(lint(&d, &[PathBuf::from("sim")], None).hits.is_empty());
     assert_eq!(lint(&d, &[], None).hits.len(), 1);
 }
+
+#[test]
+fn loop_kernel_reads_draws_through_fta_rng_at() {
+    let bad = "__global__ void k(FtaRng r) {\n    for (long long it = 0; it < FTA_ROLL_LOOP; ++it) {\n        double u = r.injected[it * 8];\n    }\n}\n";
+    let good = "__global__ void k(FtaRng r) {\n    for (long long it = 0; it < FTA_ROLL_LOOP; ++it) {\n        const FtaRng ri = fta_rng_at(r, FTA_ROLL_LOOP, it);\n        double u = ri.injected[0];\n    }\n}\n";
+    assert_eq!(rules(&tree("loopbad", &[("sim/kernels/k.cu", bad)]), None), vec!["loop-rng-direct:sim/kernels/k.cu:3"]);
+    assert!(rules(&tree("loopgood", &[("sim/kernels/k.cu", good)]), None).is_empty());
+}
