@@ -8,9 +8,9 @@ fn structure_rows_flag_many_launches_rereads_and_local_memory() {
         "kernels": [
             {"kernel": "env_step", "launches_per_step": 128.0, "dram_ratio": 2.5, "global_roundtrip_bytes_per_step": 4096.0,
              "structure": {"grid_blocks": 1.0, "block_threads": 512.0, "waves": 0.01, "theoretical_occupancy_pct": 33.0, "achieved_occupancy_pct": 20.0,
-                           "smem_static_bytes": 4416.0, "smem_dynamic_bytes": 0.0, "shared_wavefronts": 1440.0, "regs_per_thread": 76.0, "local_bytes_per_thread": 40.0}},
+                           "smem_static_bytes": 4416.0, "smem_dynamic_bytes": 0.0, "shared_wavefronts": 1440.0, "regs_per_thread": 76.0, "local_bytes_per_thread": 40.0, "local_bytes": 4096.0}},
             {"kernel": "rollout", "launches_per_step": 1.0, "dram_ratio": 1.0,
-             "structure": {"grid_blocks": 80.0, "block_threads": 256.0, "waves": 1.1, "local_bytes_per_thread": 0.0}}
+             "structure": {"grid_blocks": 80.0, "block_threads": 256.0, "waves": 1.1, "local_bytes_per_thread": 40.0, "local_bytes": 0.0}}
         ]});
     let rows = tfa::gap::structure_rows(&g);
     assert_eq!(rows[0][2], "1 x 512");

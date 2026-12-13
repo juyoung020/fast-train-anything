@@ -333,7 +333,8 @@ pub fn from_job(dir: &Path) -> Outcome {
     }
     let head = |t: &str| t.lines().next().unwrap_or("").to_string();
     let bufs = |t: &str| -> std::collections::BTreeMap<String, String> { t.lines().filter_map(|l| l.strip_prefix("buf ")).filter_map(|l| l.split_once(' ')).map(|(a, b)| (a.to_string(), b.to_string())).collect() };
-    let equal = rows.iter().all(|r| r.1 == rows[0].1);
+    let norm = |t: &str| t.replace(" regions true", "").replace(" regions false", "");
+    let equal = rows.iter().all(|r| norm(&r.1) == norm(&rows[0].1));
     let differ: Vec<String> = if equal { vec![] } else {
         let b0 = bufs(&rows[0].1);
         let mut d: Vec<String> = rows[1..].iter().flat_map(|r| { let b = bufs(&r.1); b0.iter().filter(|(k, v)| b.get(*k).is_some_and(|x| x != *v)).map(|(k, _)| k.clone()).collect::<Vec<_>>() }).collect();

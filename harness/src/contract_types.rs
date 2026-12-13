@@ -107,6 +107,8 @@ pub struct Buffer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub units: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mutated_by: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc: Option<String>,

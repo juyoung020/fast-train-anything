@@ -6,6 +6,19 @@
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-12-14
+
+### Added
+- 계약 검사 규칙 `handoff`: 스텝 안에서 한 커널이 쓰고 다른 커널이 읽는 `iteration`·`step` 버퍼(전역 메모리 왕복)는 `handoff: <이유>`가 없으면 설계 실패, 커널을 묶게 함 (B3, B10)
+- `tfa go` 빌드 뒤·검증 전 레지스터 넘침(spill) 관문: ptxas가 넘침을 보고한 커널은 측정 전에 수리로 돌려보냄
+
+### Changed
+- GPU 기본 원칙 B3을 "전역 메모리는 스텝당 처음 한 번 읽고 끝에 한 번 쓰기, 그 사이는 공유 메모리, 로컬 메모리(전역 DRAM에 있음) 0바이트"로 분명히 하고, B10 "스텝당 커널 하나, 커널 사이 전역 왕복은 이유와 함께만" 추가
+- 구조 점검표의 P5 판정을 실제로 오간 로컬 메모리 바이트로 바꿈 (실행되지 않는 경로용으로 잡아만 둔 스택은 통과, 예약/실사용 둘 다 표시)
+
+### Fixed
+- 결정론 끝 검사가 구간 측정 표시(`regions true/false`) 차이만으로 실패하던 문제 (cartpole3: 두 실행 해시가 같았는데 실패 처리)
+
 ## [0.12.2] - 2026-12-14
 
 ### Added
@@ -283,7 +296,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.2...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.3...HEAD
+[0.12.3]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.11.0...v0.12.0

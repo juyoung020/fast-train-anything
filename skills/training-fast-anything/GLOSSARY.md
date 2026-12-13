@@ -27,13 +27,14 @@ One name per thing: FTA documents, contract fields, tool output and briefs use t
 
 - B1 Memory access patterns decide speed; the closest memory is the fastest and the smallest.
 - B2 Data crosses PCIe once: inputs up at start, kernels only in the step loop, results down at the end.
-- B3 Load what a block needs once into shared memory or registers and reuse it.
+- B3 Global memory is touched twice per step: read once at the start, written once at the end; everything in between lives in shared memory (scalars and small fixed arrays in registers), and local memory, which lives in global DRAM, carries 0 bytes.
 - B4 Load, `__syncthreads()`, then compute from shared memory.
 - B5 One thread per independent element, bounds-checked, enough threads to fill the GPU.
 - B6 Know why the slow version is slow, with its number, before changing it.
 - B7 A warp reads consecutive addresses (coalesced).
 - B8 Threads of a warp take the same branch; per-element branches become selects or sorted work.
 - B9 Transfers and independent work overlap on streams inside the captured graph.
+- B10 One kernel per step where dependencies allow: a buffer one kernel writes and another reads inside the step is a global round trip, kept only with its reason (`handoff`) in the contract.
 
 ## GPU optimization order
 

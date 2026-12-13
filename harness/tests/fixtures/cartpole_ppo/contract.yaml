@@ -22,38 +22,38 @@ buffers:
   - {name: state,    shape: [n_env, obs], dtype: f32, layout: soa, owner_module: sim, readers: [obs], lifetime: persistent, truth: physics_step/in/state, units: "SI raw (x m, x_dot m/s, theta rad, theta_dot rad/s)"}
   - {name: ep_t,     shape: [n_env], dtype: i32, owner_module: sim, lifetime: persistent, truth: reset_done/out/1, doc: "steps since the env's last reset", mutated_by: [init_state, sim_step, reset_done]}
   - {name: ep_ret,   shape: [n_env], dtype: f32, owner_module: sim, lifetime: persistent, init: 0}
-  - {name: ep_stats, shape: [3], dtype: f32, owner_module: sim, readers: [datapath], lifetime: iteration, doc: "sum of finished returns, sum of their lengths, count; reset_done zeroes it at t = 0", units: "raw (return sum, length sum in env steps, count)"}
-  - {name: rew_buf,  shape: [t_len, n_env], dtype: f32, owner_module: sim, readers: [algo], lifetime: iteration, truth: gae/in/rewards, units: "raw reward"}
-  - {name: done_buf, shape: [t_len, n_env], dtype: f32, owner_module: sim, readers: [algo], lifetime: iteration, truth: gae/in/dones, units: "0/1 flag"}
+  - {name: ep_stats, shape: [3], dtype: f32, owner_module: sim, readers: [datapath], lifetime: iteration, doc: "sum of finished returns, sum of their lengths, count; reset_done zeroes it at t = 0", units: "raw (return sum, length sum in env steps, count)", handoff: "read once per iteration by the host-facing log copy after all envs finish"}
+  - {name: rew_buf,  shape: [t_len, n_env], dtype: f32, owner_module: sim, readers: [algo], lifetime: iteration, truth: gae/in/rewards, units: "raw reward", handoff: "GAE scans the whole rollout backward in time after the last env step"}
+  - {name: done_buf, shape: [t_len, n_env], dtype: f32, owner_module: sim, readers: [algo], lifetime: iteration, truth: gae/in/dones, units: "0/1 flag", handoff: "GAE scans the whole rollout backward in time after the last env step"}
   # ---- obs
-  - {name: obs_buf,  shape: ["t_len+1", n_env, obs], dtype: f32, owner_module: obs, readers: [policy, algo], lifetime: iteration, doc: "row t_len = bootstrap observation", units: "raw (same as state)"}
+  - {name: obs_buf,  shape: ["t_len+1", n_env, obs], dtype: f32, owner_module: obs, readers: [policy, algo], lifetime: iteration, doc: "row t_len = bootstrap observation", units: "raw (same as state)", handoff: "minibatch gather reads rows from every env step of the rollout"}
   # ---- policy
-  - {name: act_buf,  shape: [t_len, n_env], dtype: i32, owner_module: policy, readers: [sim, algo], lifetime: iteration, units: "action index"}
-  - {name: logp_buf, shape: [t_len, n_env], dtype: f32, owner_module: policy, readers: [algo], lifetime: iteration, units: "nat (log-prob)"}
-  - {name: val_buf,  shape: ["t_len+1", n_env], dtype: f32, owner_module: policy, readers: [algo], lifetime: iteration, truth: gae/in/values, units: "raw value (unscaled return)"}
-  - {name: train_logits, shape: [mb, n_act], dtype: f32, owner_module: policy, readers: [algo], lifetime: step, units: "raw logits"}
-  - {name: train_value,  shape: [mb], dtype: f32, owner_module: policy, readers: [algo], lifetime: step, units: "raw value"}
-  - {name: train_h,  shape: [4, mb, hidden], dtype: f32, owner_module: policy, lifetime: step, doc: "tanh activations actor h1, h2, critic h1, h2 kept for backward"}
-  - {name: grad,     shape: [n_params], dtype: f32, layout: opaque, owner_module: policy, readers: [algo], lifetime: step, units: "d loss / d param"}
+  - {name: act_buf,  shape: [t_len, n_env], dtype: i32, owner_module: policy, readers: [sim, algo], lifetime: iteration, units: "action index", handoff: "minibatch gather reads rows from every env step of the rollout"}
+  - {name: logp_buf, shape: [t_len, n_env], dtype: f32, owner_module: policy, readers: [algo], lifetime: iteration, units: "nat (log-prob)", handoff: "minibatch gather reads rows from every env step of the rollout"}
+  - {name: val_buf,  shape: ["t_len+1", n_env], dtype: f32, owner_module: policy, readers: [algo], lifetime: iteration, truth: gae/in/values, units: "raw value (unscaled return)", handoff: "GAE scans the whole rollout backward in time after the last env step"}
+  - {name: train_logits, shape: [mb, n_act], dtype: f32, owner_module: policy, readers: [algo], lifetime: step, units: "raw logits", handoff: "the loss reduces over the whole minibatch across blocks"}
+  - {name: train_value,  shape: [mb], dtype: f32, owner_module: policy, readers: [algo], lifetime: step, units: "raw value", handoff: "the loss reduces over the whole minibatch across blocks"}
+  - {name: train_h,  shape: [4, mb, hidden], dtype: f32, owner_module: policy, lifetime: step, doc: "tanh activations actor h1, h2, critic h1, h2 kept for backward", handoff: "backward reads activations of rows owned by other blocks"}
+  - {name: grad,     shape: [n_params], dtype: f32, layout: opaque, owner_module: policy, readers: [algo], lifetime: step, units: "d loss / d param", handoff: "the gradient is summed over every block before the optimizer"}
   # ---- algo
   - {name: params,   shape: [n_params], dtype: f32, layout: opaque, owner_module: algo, readers: [policy], lifetime: persistent, truth: policy_forward/in/params, doc: "flat, reference packing order", units: "raw weights"}
   - {name: adam_m,   shape: [n_params], dtype: f32, layout: opaque, owner_module: algo, lifetime: persistent, init: 0}
   - {name: adam_v,   shape: [n_params], dtype: f32, layout: opaque, owner_module: algo, lifetime: persistent, init: 0}
   - {name: opt_step, shape: [1], dtype: i32, owner_module: algo, lifetime: persistent, init: 1, doc: "number of the next update (starts at 1)", mutated_by: [adamw]}
   - {name: iter,     shape: [1], dtype: i32, owner_module: algo, lifetime: persistent, init: 1, doc: "number of the current iteration (starts at 1)", mutated_by: [iter_setup]}
-  - {name: lr,       shape: [1], dtype: f32, owner_module: algo, lifetime: iteration}
-  - {name: adv,      shape: [t_len, n_env], dtype: f32, owner_module: algo, lifetime: iteration}
-  - {name: ret,      shape: [t_len, n_env], dtype: f32, owner_module: algo, lifetime: iteration}
-  - {name: perm,     shape: [epochs, batch], dtype: i32, owner_module: algo, lifetime: iteration}
-  - {name: mb_obs,   shape: [mb, obs], dtype: f32, owner_module: algo, readers: [policy], lifetime: step, units: "raw (same as state)"}
-  - {name: mb_act,   shape: [mb], dtype: i32, owner_module: algo, lifetime: step}
-  - {name: mb_logp,  shape: [mb], dtype: f32, owner_module: algo, lifetime: step}
-  - {name: mb_adv,   shape: [mb], dtype: f32, owner_module: algo, lifetime: step}
-  - {name: mb_ret,   shape: [mb], dtype: f32, owner_module: algo, lifetime: step}
-  - {name: mb_val,   shape: [mb], dtype: f32, owner_module: algo, lifetime: step}
-  - {name: dlogits,  shape: [mb, n_act], dtype: f32, owner_module: algo, readers: [policy], lifetime: step, units: "d loss / d logit"}
-  - {name: dvalue,   shape: [mb], dtype: f32, owner_module: algo, readers: [policy], lifetime: step, units: "d loss / d value"}
-  - {name: loss_stats, shape: [5], dtype: f32, owner_module: algo, readers: [datapath], lifetime: iteration, doc: "loss, pg_loss, v_loss, entropy, approx_kl of the last minibatch", units: "raw"}
+  - {name: lr,       shape: [1], dtype: f32, owner_module: algo, lifetime: iteration, handoff: "one value per iteration set before the update kernels"}
+  - {name: adv,      shape: [t_len, n_env], dtype: f32, owner_module: algo, lifetime: iteration, handoff: "advantage normalization reduces over the whole batch"}
+  - {name: ret,      shape: [t_len, n_env], dtype: f32, owner_module: algo, lifetime: iteration, handoff: "returns come from the backward GAE scan over the whole rollout"}
+  - {name: perm,     shape: [epochs, batch], dtype: i32, owner_module: algo, lifetime: iteration, handoff: "one permutation per iteration shared by every block"}
+  - {name: mb_obs,   shape: [mb, obs], dtype: f32, owner_module: algo, readers: [policy], lifetime: step, units: "raw (same as state)", handoff: "each minibatch row is read by the training kernels of another block after the gather"}
+  - {name: mb_act,   shape: [mb], dtype: i32, owner_module: algo, lifetime: step, handoff: "each minibatch row is read by the training kernels of another block after the gather"}
+  - {name: mb_logp,  shape: [mb], dtype: f32, owner_module: algo, lifetime: step, handoff: "each minibatch row is read by the training kernels of another block after the gather"}
+  - {name: mb_adv,   shape: [mb], dtype: f32, owner_module: algo, lifetime: step, handoff: "each minibatch row is read by the training kernels of another block after the gather"}
+  - {name: mb_ret,   shape: [mb], dtype: f32, owner_module: algo, lifetime: step, handoff: "each minibatch row is read by the training kernels of another block after the gather"}
+  - {name: mb_val,   shape: [mb], dtype: f32, owner_module: algo, lifetime: step, handoff: "each minibatch row is read by the training kernels of another block after the gather"}
+  - {name: dlogits,  shape: [mb, n_act], dtype: f32, owner_module: algo, readers: [policy], lifetime: step, units: "d loss / d logit", handoff: "the loss gradient scales by the minibatch-wide mean"}
+  - {name: dvalue,   shape: [mb], dtype: f32, owner_module: algo, readers: [policy], lifetime: step, units: "d loss / d value", handoff: "the loss gradient scales by the minibatch-wide mean"}
+  - {name: loss_stats, shape: [5], dtype: f32, owner_module: algo, readers: [datapath], lifetime: iteration, doc: "loss, pg_loss, v_loss, entropy, approx_kl of the last minibatch", units: "raw", handoff: "read once per iteration by the host-facing log copy"}
   # ---- datapath
   - {name: log_stage, shape: [8], dtype: f32, owner_module: datapath, lifetime: iteration, doc: "pinned host staging: loss_stats, ep_stats"}
 

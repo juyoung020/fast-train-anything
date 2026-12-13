@@ -33,6 +33,7 @@ Rules and checks: `contract.md`. The example at the end is a small 2D particle s
 | `truth` | recorded tensor it equals (`<fn>/in/<x>`, `<fn>/out/<pos>`, `l3/<name>`) |
 | `init` | value of every element at start |
 | `units` | raw or scaled, and the unit; required on buffers read by another module |
+| `handoff` | why an `iteration` or `step` buffer must go through global memory from one step kernel to another (a grid-wide dependency the reader cannot wait for in one kernel); without it `tfa contract check` fails the buffer and the kernels are fused instead (B3, B10) |
 | `mutated_by` | kernels that write it; required on persistent integer counters |
 | `doc` | one short line |
 

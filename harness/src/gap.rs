@@ -444,7 +444,7 @@ mod real {
     }
 }
 
-pub const STRUCTURE_HEAD: [&str; 12] = ["kernel", "launches/step", "grid x block", "waves", "occupancy (theory/achieved %)", "smem static+dynamic", "smem wavefronts/launch", "regs", "local B/thread", "DRAM / needed", "between-kernel global B/step", "checks"];
+pub const STRUCTURE_HEAD: [&str; 12] = ["kernel", "launches/step", "grid x block", "waves", "occupancy (theory/achieved %)", "smem static+dynamic", "smem wavefronts/launch", "regs", "local B/thread reserved / moved", "DRAM / needed", "between-kernel global B/step", "checks"];
 
 fn opt(v: &J, d: usize) -> String {
     v.as_f64().map(|x| format!("{x:.d$}")).unwrap_or_else(|| "-".into())
@@ -456,7 +456,7 @@ pub fn structure_rows(g: &J) -> Vec<Vec<String>> {
         let s = &r["structure"];
         let lps = r["launches_per_step"].as_f64();
         let waves = s["waves"].as_f64().or(r["waves"].as_f64());
-        let local = s["local_bytes_per_thread"].as_f64().unwrap_or(0.0) + s["local_bytes"].as_f64().unwrap_or(0.0);
+        let local = s["local_bytes"].as_f64().unwrap_or(0.0);
         let mut checks = vec![];
         if let Some(l) = lps {
             checks.push(if l >= crate::judge::LOOP_LAUNCHES_MIN { "P4 many launches" } else { "P4 ok" });
@@ -477,7 +477,7 @@ pub fn structure_rows(g: &J) -> Vec<Vec<String>> {
             format!("{} + {}", opt(&s["smem_static_bytes"], 0), opt(&s["smem_dynamic_bytes"], 0)),
             opt(&s["shared_wavefronts"], 0),
             opt(&s["regs_per_thread"], 0),
-            opt(&s["local_bytes_per_thread"], 0),
+            format!("{} / {}", opt(&s["local_bytes_per_thread"], 0), opt(&s["local_bytes"], 0)),
             opt(&r["dram_ratio"], 2),
             opt(&r["global_roundtrip_bytes_per_step"], 0),
             checks.join(", "),
