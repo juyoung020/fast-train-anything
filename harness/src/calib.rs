@@ -141,7 +141,10 @@ pub fn sol_line(v: &J) -> String {
     if raw <= 0.0 {
         return String::new();
     }
-    let mut s = format!("predicted {cal:.1} us/step calibrated, {raw:.1} us/step raw\n");
+    let mut s = match v["predicted_step_us"].as_f64().filter(|p| *p > cal) {
+        Some(p) => format!("predicted {p:.1} us/step (ideal bound; kernel sum {cal:.1} us calibrated, {raw:.1} us raw is below it)\n"),
+        None => format!("predicted {cal:.1} us/step calibrated, {raw:.1} us/step raw\n"),
+    };
     for k in ks.iter().filter(|k| (k["calib_ratio"].as_f64().unwrap_or(1.0) - 1.0).abs() > 1e-9).take(4) {
         s += &format!("  {}: raw {:.1} us x {:.2} = {:.1} us\n", k["kernel"].as_str().unwrap_or("-"), k["raw_predicted_us"].as_f64().unwrap_or(0.0),
             k["calib_ratio"].as_f64().unwrap_or(1.0), k["predicted_us"].as_f64().unwrap_or(0.0));
@@ -196,6 +199,14 @@ mod tests {
         let sol = json!({"kernels": [{"kernel": "a", "min_time_us": 3.0, "raw_predicted_us": 3.0, "predicted_us": 6.0}]});
         let slots: BTreeMap<String, String> = [("a".to_string(), "sim".to_string())].into();
         assert_eq!(samples_from(&gap, &sol, &slots), vec![("sim".to_string(), 9.0, 3.0)]);
+    }
+
+    #[test]
+    fn sol_line_names_the_ideal_floor() {
+        let v = json!({"predicted_step_us": 49.5, "kernels": [{"kernel": "a", "raw_predicted_us": 3.0, "predicted_us": 3.3}]});
+        assert!(sol_line(&v).starts_with("predicted 49.5 us/step (ideal bound; kernel sum 3.3 us"), "{}", sol_line(&v));
+        let v = json!({"predicted_step_us": 3.3, "kernels": [{"kernel": "a", "raw_predicted_us": 3.0, "predicted_us": 3.3}]});
+        assert!(sol_line(&v).starts_with("predicted 3.3 us/step calibrated"), "{}", sol_line(&v));
     }
 
     #[test]

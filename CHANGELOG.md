@@ -6,6 +6,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- `tfa sol`의 예측 스텝 시간(`predicted_step_us`, 판정 기록의 예측값)이 이상 하한보다 낮게 나오던 문제: 커널 합계가 하한보다 작으면 하한으로 올리고 `predicted_floored_by_ideal`로 표시 (cartpole4: 3.25 → 49.5 µs)
+
 ## [0.12.3] - 2026-12-14
 
 ### Added

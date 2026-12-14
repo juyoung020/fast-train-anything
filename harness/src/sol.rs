@@ -513,7 +513,9 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
             let slot = c.kernels.iter().find(|x| x.name == name).map(|x| x.slot.clone()).filter(|s| !s.is_empty());
             pred += crate::calib::annotate(k, &ce.name, slot.as_deref());
         }
-        v["predicted_step_us"] = json!(pred);
+        let floor_us = id["min_step_s"].as_f64().unwrap_or(0.0) * 1e6;
+        v["predicted_step_us"] = json!(pred.max(floor_us));
+        v["predicted_floored_by_ideal"] = json!(pred < floor_us);
         let measured = crate::ptxas::load(&env.project);
         if crate::ptxas::stale(&env.project) {
             let msg = format!("{} missing or older than native/**/*.cu: run `tfa native resources` after the build", crate::ptxas::RESOURCES);
