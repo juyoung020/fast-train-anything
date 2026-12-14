@@ -847,11 +847,44 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         speed_cycles >= self.a.speed_repairs.unwrap_or(usize::MAX) || speed_cycles - best_cycle >= PLATEAU_ROUNDS
     }
 
+    fn record_tried(&mut self, head: &str) {
+        let mut reports = vec![];
+        for e in self.state["events"].as_array().cloned().unwrap_or_default().iter().rev() {
+            if e.get("gap").is_some() && !reports.is_empty() || e.get("tried").is_some() {
+                break;
+            }
+            if e["agent"]["role"] == "repair" {
+                if let Some(t) = e["agent"]["log"].as_str().and_then(|l| std::fs::read_to_string(l).ok()) {
+                    let t = t.trim();
+                    let cut = t.char_indices().rev().nth(TRIED_REPORT_CHARS).map(|(i, _)| i).unwrap_or(0);
+                    reports.push(format!("{} ({}):\n{}", e["agent"]["key"].as_str().unwrap_or(""), e["agent"]["log"].as_str().unwrap_or(""), &t[cut..]));
+                }
+            }
+        }
+        reports.reverse();
+        let entry = format!("## {head}\n{}\n\n", reports.join("\n\n"));
+        let path = self.p(TRIED);
+        let mut all = std::fs::read_to_string(&path).unwrap_or_default();
+        all += &entry;
+        let _ = std::fs::write(&path, all);
+        self.event(json!({"tried": head}));
+    }
+
+    fn tried_text(&self) -> String {
+        let t = std::fs::read_to_string(self.p(TRIED)).unwrap_or_default();
+        if t.is_empty() {
+            return t;
+        }
+        let cut = t.char_indices().rev().nth(TRIED_PROMPT_CHARS).map(|(i, _)| i).unwrap_or(0);
+        format!("\nEvery earlier round, its result and what its repair changed ({TRIED}); build on the kept ones and do not take a reverted direction again:\n{}", &t[cut..])
+    }
+
     fn back_to_best(&mut self, best: &Option<(usize, f64, String)>, best_cycle: usize, fix_cycles: &mut usize, speed_cycles: &mut usize, note: &mut Option<String>, why: &str) -> bool {
         let Some((r, _, commit)) = best.clone() else { return false };
         if self.loop_done(*speed_cycles, best_cycle) || !self.state["agents_unavailable"].is_null() {
             return false;
         }
+        self.record_tried(&format!("Round failed: {why}; reverted to round {r}"));
         self.restore(r, &commit);
         self.event(json!({"back_to_best": r, "why": why}));
         *note = Some(format!("The previous round's change was reverted to the best verified build (round {r}) because {why} after the repair budget; take a different route."));
@@ -1037,7 +1070,9 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 Ok(g) => self.event(json!({"gap": {"round": round, "step_us": g["step_us"], "design_us": g["design_us"], "x_over_design": g["x_over_design"], "kernel_sum_us": g["kernel_sum_us"], "idle_us": g["idle_us"], "bound_broken": g["bound_broken"]}})),
                 Err(e) => self.event(json!({"gap_error": e})),
             }
-            if best.as_ref().map(|b| s.env_steps_per_s > b.1 * 1.02).unwrap_or(true) {
+            let kept = best.as_ref().map(|b| s.env_steps_per_s > b.1 * 1.02).unwrap_or(true);
+            self.record_tried(&format!("Round {round}: {:.1} us/step, {}", s.step_median_us, if kept { "kept as the new best" } else { "reverted (not 2% faster than the best)" }));
+            if kept {
                 best = Some((round, s.env_steps_per_s, commit.clone()));
                 best_cycle = speed_cycles;
                 self.publish(round)?;
@@ -1183,6 +1218,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 }
             }
             self.event(json!({"route": {"slot": items.keys().collect::<Vec<_>>(), "structural": structural.len()}}));
+            let tried = self.tried_text();
+            let items = items.into_iter().map(|(m, v)| (m, v + &tried)).collect();
             self.speed_repairs(items, cycles)?;
         }
         if let Some((r, _, commit)) = best.clone() {
@@ -1304,6 +1341,9 @@ pub const DESIGN_START: &str = " The design starts at the ideal bound: the first
 pub const FIRST_TARGET_X_CPU: f64 = 110.0;
 pub const PLAIN_RUNS: usize = 3;
 pub const PLATEAU_ROUNDS: usize = 3;
+pub const TRIED: &str = ".tfa/tried.md";
+pub const TRIED_REPORT_CHARS: usize = 2500;
+pub const TRIED_PROMPT_CHARS: usize = 12000;
 pub const FIRST_TARGET_X_TORCH: f64 = 10.0;
 
 pub fn gpu_basics(root: &Path) -> String {

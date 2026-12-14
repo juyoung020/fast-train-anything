@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+## [0.12.18] - 2026-12-15
+
+### Added
+- 회차마다 결과(µs, 유지/되돌림)와 그 회차 수리 보고를 `.tfa/tried.md`에 쌓고, 다음 수리 지시문에 넣음 — 되돌린 방향을 다시 고르지 않게
+
+### Fixed
+- 스텝 표시가 없는 그래프 앱에서 스텝을 못 찾아 실행 전체를 한 스텝으로 보던 것: 같은 그래프의 반복 실행으로 스텝을 나눔, "GPU 99.9% 놀고 있음" 오판정 없앰
+
 ## [0.12.17] - 2026-12-14
 
 ### Added
@@ -465,7 +473,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.17...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.18...HEAD
+[0.12.18]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.17...v0.12.18
 [0.12.17]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.16...v0.12.17
 [0.12.16]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.15...v0.12.16
 [0.12.15]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.14...v0.12.15

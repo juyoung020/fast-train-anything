@@ -165,6 +165,8 @@ fn busy_intervals(s: &Session) -> Vec<(u64, u64)> {
     out
 }
 
+pub const GRAPH_STEP_MAX_X: u64 = 10;
+
 pub fn detect_steps(s: &Session) -> Steps {
     let mut ranges: Vec<(u64, u64)> = vec![];
     let mut source = String::new();
@@ -200,6 +202,22 @@ pub fn detect_steps(s: &Session) -> Steps {
                 }
                 source = format!("kernel-period:{p}");
             }
+        }
+    }
+    if ranges.is_empty() {
+        let mut by_exec: HashMap<u32, Vec<(u64, u64)>> = HashMap::new();
+        for l in &s.graphs.launches {
+            if l.end_ns > l.start_ns { by_exec.entry(l.exec_id).or_default().push((l.start_ns, l.end_ns)); }
+        }
+        if let Some((_, mut v)) = by_exec.into_iter().filter(|(_, v)| v.len() >= 4).max_by_key(|(_, v)| v.len()) {
+            v.sort_unstable();
+            let mut r: Vec<(u64, u64)> = v.windows(2).map(|w| (w[0].0, w[1].0)).collect();
+            let mut lens: Vec<u64> = r.iter().map(|x| x.1 - x.0).collect();
+            lens.sort_unstable();
+            let med = lens[lens.len() / 2];
+            r.retain(|x| x.1 - x.0 <= GRAPH_STEP_MAX_X * med);
+            ranges = r;
+            source = "graph-launch".into();
         }
     }
     if ranges.is_empty() {
