@@ -322,6 +322,38 @@ impl<'a> Flow<'a> {
         Some((x, step_us / x, what))
     }
 
+    fn contract_kernels(&self) -> Vec<String> {
+        crate::contract_types::Contract::load(&self.p(paths::CONTRACT)).map(|c| c.kernels.into_iter().map(|k| k.name).collect()).unwrap_or_default()
+    }
+
+    fn refresh_round(&mut self, r: usize, run_id: &str) {
+        let rd = self.p(&format!(".tfa/final/rounds/r{r}"));
+        let Ok(s) = load::<Speed>(&rd.join("speed.json")) else { return };
+        let ran = self.fta_prof().and_then(|mut c| {
+            c.args(["--json", "report"]).arg(rd.join("prof")).arg("--contract").arg(self.p(paths::CONTRACT));
+            c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().map_err(|e| e.to_string())
+        });
+        let g = crate::gap::write(&self.env.project, &rd.join("prof"), s.step_median_us, &rd.join("gap.json"), run_id, r);
+        self.event(json!({"refreshed_round": r, "report": ran.map(|st| st.success()).unwrap_or(false), "gap": g.is_ok()}));
+    }
+
+    fn nondeterministic(&mut self, r: usize) -> Option<String> {
+        if self.stub.is_some() || self.a.cpu {
+            return None;
+        }
+        let job = std::path::absolute(self.p(&format!(".tfa/final/rounds/r{r}/prof/job"))).ok()?;
+        let mut c = crate::util::command_from(&format!("{} --fta-final", self.run_cmd()), &self.env.project).ok()?;
+        c.env("FTA_FINAL_OUT", &job).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        {
+            let _g = crate::util::gpu_lock();
+            c.env("FTA_GPU_LOCK_HELD", "1");
+            let _ = c.status();
+        }
+        let o = crate::determinism::from_job(&job);
+        self.event(json!({"determinism": {"round": r, "verdict": o.verdict}}));
+        (o.verdict == "fail").then(|| crate::util::clip(&o.text, 600))
+    }
+
     fn judge(&mut self) -> Option<Decision> {
         let gp = self.p(".tfa/gap.json");
         match crate::judge::evaluate(&self.env.project, &gp, true) {
@@ -440,6 +472,10 @@ impl<'a> Flow<'a> {
             return Ok(false);
         }
         let _ = git(&wt, &["checkout", "-q", "--", "status.json"]);
+        if wt.join("kbench.json").exists() {
+            let _ = std::fs::create_dir_all(self.p(KBENCH_DIR));
+            let _ = std::fs::copy(wt.join("kbench.json"), self.p(&format!("{KBENCH_DIR}/{m}.json")));
+        }
         git(&wt, &["add", "-A", "--", "."])?;
         let _ = git(&wt, &["reset", "-q", "--", "status.json", "status.json.sha256", "verify.json", "verify_in", "verify_out", "kbench.json", "kbench_in", "Cargo.lock"]);
         if git(&wt, &["diff", "--cached", "--quiet"]).is_ok() {
@@ -810,7 +846,11 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         }
         let out = self.abs(&format!(".tfa/diag/r{round}_{kernel}.check"));
         let ran = self.fta_prof().and_then(|mut c| {
-            c.args(["--json", "check", "--tool", "racecheck,nan", "--kernel", kernel, "--max-launches", "4", "--timeout", "600", "--out"]).arg(&out).arg("--");
+            c.args(["--json", "check", "--tool", "racecheck,nan", "--max-launches", "4", "--timeout", "600", "--out"]).arg(&out);
+            if self.contract_kernels().iter().any(|k| k == kernel) {
+                c.args(["--kernel", kernel]);
+            }
+            c.arg("--");
             c.args(shell_split(&self.run_cmd())).arg("--fta-final").env("FTA_FINAL_OUT", "").current_dir(&self.env.project).stdin(std::process::Stdio::null());
             let _g = crate::util::gpu_lock();
             c.output().map_err(|e| e.to_string())
@@ -820,9 +860,17 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 let v: J = serde_json::from_slice(&o.stdout).unwrap_or(J::Null);
                 let fs: Vec<String> = v["findings"].as_array().into_iter().flatten().take(5)
                     .map(|f| format!("- {} at {}: {}", f["id"].as_str().unwrap_or(""), f["where_"].as_str().unwrap_or(""), crate::util::clip(f["evidence"].as_str().unwrap_or(""), 200))).collect();
-                format!("fta-prof check (racecheck, nan) on `{kernel}`: {} error site(s)\n{}", v["errors"], fs.join("\n"))
+                let log = std::fs::read_to_string(out.join("target.log")).unwrap_or_default();
+                let crash: Vec<&str> = log.lines().filter(|l| l.contains("error")).take(3).collect();
+                let code = v["exit_code"].as_i64().unwrap_or(0);
+                let unchecked = v["launches_unchecked"].as_u64().unwrap_or(0);
+                if code != 0 || unchecked > 0 || !crash.is_empty() {
+                    format!("The harness race and NaN check on `{kernel}` did not finish clean: the app exited with code {code}, {unchecked} launch(es) unchecked, {} error site(s); app log:\n{}\n{}\n(.tfa/diag/r{round}_{kernel}.check)", v["errors"], crash.join("\n"), fs.join("\n"))
+                } else {
+                    format!("The harness race and NaN check on `{kernel}`: {} error site(s)\n{}", v["errors"], fs.join("\n"))
+                }
             }
-            Err(e) => format!("fta-prof check: {e}"),
+            Err(e) => format!("The harness race and NaN check could not run: {e}"),
         };
         self.event(json!({"sanitized": {"round": round, "kernel": kernel}}));
         text
@@ -974,6 +1022,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         let mut speed_cycles = 0usize;
         let mut note: Option<String> = None;
         let mut best_cycle = 0usize;
+        let mut refreshed: BTreeSet<usize> = BTreeSet::new();
+        let mut remeasured = false;
         let max = self.a.max_repairs;
         let run_id = self.state["started"].to_string();
         let mut measured_round = if best.is_some() {
@@ -1070,8 +1120,14 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 Ok(g) => self.event(json!({"gap": {"round": round, "step_us": g["step_us"], "design_us": g["design_us"], "x_over_design": g["x_over_design"], "kernel_sum_us": g["kernel_sum_us"], "idle_us": g["idle_us"], "bound_broken": g["bound_broken"]}})),
                 Err(e) => self.event(json!({"gap_error": e})),
             }
-            let kept = best.as_ref().map(|b| s.env_steps_per_s > b.1 * 1.02).unwrap_or(true);
-            self.record_round(&format!("Round {round} result: {:.1} us/step, {}", s.step_median_us, if kept { "kept as the new best" } else { "reverted (not 2% faster than the best)" }));
+            for e in std::fs::read_dir(self.p(KBENCH_DIR)).into_iter().flatten().flatten() {
+                let _ = std::fs::copy(e.path(), rd.join(format!("kbench_{}", e.file_name().to_string_lossy())));
+            }
+            let _ = std::fs::remove_dir_all(self.p(KBENCH_DIR));
+            let faster = best.as_ref().map(|b| s.env_steps_per_s > b.1 * 1.02).unwrap_or(true);
+            let nondet = if faster && best.is_some() { self.nondeterministic(round) } else { None };
+            let kept = faster && nondet.is_none();
+            self.record_round(&format!("Round {round} result: {:.1} us/step, {}", s.step_median_us, if kept { "kept as the new best".to_string() } else if let Some(d) = &nondet { format!("reverted: faster but not deterministic ({})", crate::util::clip(d, 200)) } else { "reverted (not 2% faster than the best)".to_string() }));
             if kept {
                 best = Some((round, s.env_steps_per_s, commit.clone()));
                 best_cycle = speed_cycles;
@@ -1086,11 +1142,17 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 diff.sort_by(|x, y| (y.2 - y.1).total_cmp(&(x.2 - x.1)));
                 let lines: Vec<String> = diff.iter().map(|(k, w, v)| format!("  {k}: {w:.1} -> {v:.1} us/step")).collect();
                 let by_phase = if lines.is_empty() { String::new() } else { format!(" Phase times, best round -> this round (.tfa/final/rounds/r{round}/gap.json):\n{}", lines.join("\n")) };
-                reverted = Some(format!("Round {round} ({:.0} env-steps/s) was not faster than the best verified build (round {}, {:.0} env-steps/s) and was reverted; do not repeat that change.{by_phase}", s.env_steps_per_s, b.0, b.1));
+                reverted = Some(match &nondet {
+                    Some(d) => format!("Round {round} ({:.0} env-steps/s) was faster than the best verified build (round {}, {:.0} env-steps/s) but two launches with the same seed wrote different outputs, so it was reverted; keep its speed idea and make it deterministic (no order-dependent atomics or races):\n{d}{by_phase}", s.env_steps_per_s, b.0, b.1),
+                    None => format!("Round {round} ({:.0} env-steps/s) was not faster than the best verified build (round {}, {:.0} env-steps/s) and was reverted; do not repeat that change.{by_phase}", s.env_steps_per_s, b.0, b.1),
+                });
                 self.restore(b.0, &b.2);
                 self.event(json!({"reverted_round": round, "to_round": b.0, "commit": b.2}));
             }
-            if let Some(b) = &best {
+            if let Some(b) = best.clone() {
+                if b.0 != round && refreshed.insert(b.0) {
+                    self.refresh_round(b.0, &run_id);
+                }
                 let _ = std::fs::copy(self.p(&format!(".tfa/final/rounds/r{}/gap.json", b.0)), self.p(".tfa/gap.json"));
             }
             self.state["best"] = json!(best.as_ref().map(|b| json!({"round": b.0, "env_steps_per_s": b.1, "commit": b.2})));
@@ -1120,6 +1182,12 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                     Err(e) => self.event(json!({"calibration_error": e})),
                 }
             }
+            if matches!(decision, Some(Decision::Remeasure { .. })) && !remeasured {
+                remeasured = true;
+                self.event(json!({"remeasure": round}));
+                continue;
+            }
+            remeasured = false;
             let stop = match &decision {
                 Some(Decision::Stop { .. }) => true,
                 Some(_) => false,
@@ -1147,7 +1215,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 Some(Decision::Diagnose { kernel, hypothesis }) => {
                     let m = kernel_module.get(kernel).cloned().unwrap_or_else(|| "runner".into());
                     let check = self.sanitize(best_round, kernel);
-                    (structural, Some([m.clone()].into()), Some((m, kernel.clone(), format!("Diagnose `{kernel}` first; judge hypothesis: {hypothesis}\n{check}").trim_end().to_string())))
+                    let f = if kernel_module.contains_key(kernel) { Some([m.clone()].into()) } else { None };
+                    (structural, f, Some((m, kernel.clone(), format!("Diagnose `{kernel}` first; judge hypothesis: {hypothesis}\n{check}").trim_end().to_string())))
                 }
                 Some(Decision::Repair { kernels, .. }) => (structural, Some(kernels.iter().filter_map(|k| kernel_module.get(k).cloned()).collect()), None),
                 _ => (structural, None, None),
@@ -1155,7 +1224,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let mut items: BTreeMap<String, String> = BTreeMap::new();
             for (m, v) in &au.items {
                 if focus.as_ref().is_some_and(|f| !f.contains(m)) { continue; }
-                let s: Vec<String> = v.iter().filter(|i| i.level != "structural").map(|i| format!("- {} {} {:.0}% of step: {}", i.kernel.as_deref().unwrap_or("-"), i.finding, i.severity * 100.0, crate::util::clip(&i.evidence, 160))).collect();
+                let s: Vec<String> = v.iter().filter(|i| i.level != "structural").map(|i| format!("- {} {} {:.0}% of step: {}{}", i.kernel.as_deref().unwrap_or("-"), i.finding, i.severity * 100.0, crate::util::clip(&i.evidence, 160), if i.techniques.is_empty() { String::new() } else { format!(" (techniques: {}; tfa onto search / tfa explain <id>)", i.techniques.join(", ")) })).collect();
                 if !s.is_empty() && slots.contains(m) {
                     items.insert(m.clone(), format!("audit items (bottlenecks of the end measurement; take the kernel below its lower bounds):\n{}", s.join("\n")));
                 }
@@ -1350,6 +1419,7 @@ pub const FIRST_TARGET_X_CPU: f64 = 110.0;
 pub const PLAIN_RUNS: usize = 3;
 pub const PLATEAU_ROUNDS: usize = 3;
 pub const ROUNDS_PROMPT_CHARS: usize = 12000;
+pub const KBENCH_DIR: &str = ".tfa/kbench";
 pub const FIRST_TARGET_X_TORCH: f64 = 10.0;
 
 pub fn gpu_basics(root: &Path) -> String {

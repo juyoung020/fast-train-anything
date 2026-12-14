@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+## [0.12.20] - 2026-12-15
+
+### Fixed
+- 판정이 최고 회차의 옛 측정(분석 고치기 전)을 계속 판정하던 것: 판정 전에 최고 회차의 저장된 측정을 지금 분석으로 다시 풀어 씀
+- "스텝 전체 조사" 판정이 나오면 슬롯의 감사·격차 항목과 커널별 정밀 진단(레지스터·깊은 측정·멈춤 원인)이 통째로 빠지던 것
+- 경쟁·NaN 검사가 앱이 비정상 종료(CUDA 오류 등)해도 "깨끗함"으로 보고되던 것: 종료 코드·미검사 실행·앱 로그를 항목에 넣고, fta-prof check 판정은 `incomplete`
+- "다시 재라" 판정이 그냥 수리 회차로 넘어가던 것: 같은 빌드를 다시 잼
+- 단계 코드가 `tfa`를 PATH에서 못 찾아 출력 없이 실패하던 것: spec check가 자기 위치를 PATH에 넣음, 실패 출력은 깨진 글자도 보이게
+
+### Changed
+- 더 빠른 회차도 같은 시드로 두 번 돌려 출력이 같아야 최고 기록이 됨(결정성), 다르면 되돌리고 차이를 다음 수리에
+- 수리 항목에 감사 항목의 온톨로지 기법 id를 붙임
+- 회차마다 수리 에이전트의 kbench 결과를 `rounds/r<n>/kbench_<module>.json`으로 보관
+
 ## [0.12.19] - 2026-12-15
 
 ### Changed
@@ -484,7 +498,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.19...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.20...HEAD
+[0.12.20]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.19...v0.12.20
 [0.12.19]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.18...v0.12.19
 [0.12.18]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.17...v0.12.18
 [0.12.17]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.16...v0.12.17

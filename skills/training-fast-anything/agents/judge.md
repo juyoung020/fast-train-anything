@@ -10,6 +10,7 @@ The decisions follow P1-P7 in `../GLOSSARY.md` `## GPU optimization order`.
 
 ## Decisions (`.tfa/judge.json`, each with `next:` pointers; every evaluation appends `.tfa/candidates.jsonl`)
 - `stop`: step at most 1.2x the ideal bound, or every kernel above 5 % share is roofline-bound.
+- `remeasure`: clock-sync uncertainty above 5 % of the step; the flow measures the same build again before deciding.
 - `replan`: design bound above 2x the ideal bound. Every slot repair receives the reason and the kernels with the largest design bounds as a whole-step finding.
 - `diagnose`: a kernel above 10x its design bound. The harness runs its deep pass (stage share, stall causes, spills, local working set) and a repair receives those numbers with the item.
 - `return_to_planner`: two rounds under 3 % step gain. Every slot repair receives the kernel, the reason and the algorithm menu as a whole-step finding.

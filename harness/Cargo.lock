@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "tfa"
-version = "0.12.19"
+version = "0.12.20"
 dependencies = [
  "clap",
  "fta-embed",

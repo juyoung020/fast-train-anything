@@ -130,7 +130,7 @@ pub fn run(o: &Opts) -> Result<Value, String> {
     let fs = findings(&rep);
     let n = fs.len();
     let v = json!({
-        "verdict": if n > 0 { "bottleneck" } else { "clean" }, "errors": n, "findings": fs,
+        "verdict": if n > 0 { "bottleneck" } else if timed_out || status.and_then(|s| s.code()).is_some_and(|c| c != 0) { "incomplete" } else { "clean" }, "errors": n, "findings": fs,
         "tool": rep["tool"], "exit_code": status.and_then(|s| s.code()), "timed_out": timed_out, "wall_s": wall,
         "launches_checked": rep["launches_checked"], "launches_unchecked": rep["launches_unchecked"], "budget_stop": rep["budget_stop"], "nan": rep["nan"],
         "symbolize_ms": ts.elapsed().as_secs_f64() * 1e3, "report": rep,
