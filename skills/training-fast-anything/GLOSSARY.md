@@ -80,8 +80,8 @@ One name per thing: FTA documents, contract fields, tool output and briefs use t
 **Native rebuild**: the reference uses a framework, so FTA designs a new native program from the spec.
 **Native program**: the Rust host and CUDA kernels FTA builds under `native/` from the spec and contract.
 **Spec**: what the reference computes: step functions, state, RNG sites, sizes (`.tfa/baseline/spec.yaml`).
-**Design record**: the project's SPEC.md: glossary and design, what each kernel computes and why, stating only what is true now, and `## Rounds`, one entry per repair round (what changed, what was tried and dropped, the measured result) so later rounds build on kept ones and skip reverted directions (`SPEC.md`).
-**Claim**: one normative bullet of FTA's own SPEC.md with a step that reproduces it (`[claim S-<n>]`).
+**Design record**: the project's SPEC.md: glossary and design, what each kernel computes and why, stating only what is true now, each normative claim with a step, and `## Rounds`, one entry per repair round (what changed, what was tried and dropped, the measured result) so later rounds build on kept ones and skip reverted directions (`SPEC.md`).
+**Claim**: one normative bullet of a SPEC.md with a step that reproduces it (`[claim S-<n>]`).
 **Step**: a small runnable program that reproduces one claim; exit 0 means it holds (`spec/steps/`).
 **Contract**: the machine-readable design: dims, buffers, kernels, order, cases, modules (`native/contract.yaml`).
 **Module**: a part of the native program that owns buffers and kernels, one worker each (`modules`).
@@ -105,10 +105,10 @@ One name per thing: FTA documents, contract fields, tool output and briefs use t
 **Blocking unknown**: a number the design depends on, measured before the contract is generated (`unknowns`).
 **Change request**: a request in SPEC.md by an agent that cannot follow the contract (`tfa contract request`).
 **End measurement**: the one measurement after the build, per kernel predicted vs measured (`gap.json`).
-**Planner**: the role that reads the reference and writes the design record and the contract (`planner`).
+**Planner**: the role that reads the reference and writes the living spec, steps and contract (`planner`).
 **Worker**: the role that fills one module's kernel slots once (`worker`).
 **Repair**: the role that resolves one verify failure or speed gap (`repair`).
 **Variant**: one of at most two designs of one kernel; the end measurement keeps one (`FTA_VARIANT`).
 **Ledger**: the project's append-only history of rounds and decisions (`.tfa/ledger.jsonl`).
 **Judge**: the decision from measurements of what to do next (`tfa judge`).
-**No-comments rule**: code FTA produces has no comments; reasons live in the design record (`no_comments`).
+**No-comments rule**: code FTA produces has no comments; reasons live in the living spec (`no_comments`).

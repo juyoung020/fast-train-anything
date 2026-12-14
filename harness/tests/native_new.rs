@@ -31,7 +31,7 @@ fn write_truth(project: &Path) {
 
 fn project() -> &'static PathBuf {
     PROJECT.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("tfa_d2_{}", std::process::id()));
+        let dir = std::env::temp_dir().join("tfa_d2_shared");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("native")).unwrap();
         std::fs::create_dir_all(dir.join(".tfa/baseline")).unwrap();

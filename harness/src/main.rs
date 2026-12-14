@@ -484,7 +484,7 @@ mod tests {
                     }
                 }
                 let want = [
-                    "tfa_go", "tfa_sol", "tfa_onto_search", "tfa_contract_check", "tfa_verify", "tfa_glossary_check", "tfa_explain", "tfa_job_status",
+                    "tfa_go", "tfa_sol", "tfa_onto_search", "tfa_contract_check", "tfa_verify", "tfa_spec_check", "tfa_glossary_check", "tfa_explain", "tfa_job_status",
                     "tfa_spec_ask", "tfa_contract_request", "tfa_kbench", "tfa_native_resources",
                 ];
                 for n in want {

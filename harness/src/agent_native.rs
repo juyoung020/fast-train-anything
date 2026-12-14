@@ -199,7 +199,7 @@ impl<'a> Flow<'a> {
                     Design once: write every slot from the spec, the recorded truth and the bounds; the harness builds and checks L1, verifies and measures.\n"));
             } else {
                 s.push_str(&format!("Your module: {m}. Work only in your current directory (your worktree of the native repo); edit only files your module owns.\n\
-                Check yourself with exactly this command: tfa --project \"{}\" verify --layers L1 --fast --module {m} --run \"{w}/{}\" --in-dir \"{w}/verify_in\" --out-dir \"{w}/verify_out\" --status \"{w}/status.json\" --out \"{w}/verify.json\" (all paths absolute, because tfa resolves relative paths against the project, not this dir). Time a kernel of your build with exactly: tfa --project \"{}\" kbench <kernel> --run \"{w}/{}\" --in-dir \"{w}/kbench_in\" --out \"{w}/kbench.json\"; see its registers, spills, stack and shared memory with: tfa --project \"{}\" native resources --dir \"{w}\"; measure after every change and keep going while it gets faster. GPU runs serialize themselves. Before you finish, add your round to SPEC.md ## Rounds ({}): what you changed and what you tried and dropped, each with its kbench time; read the earlier entries first, build on kept rounds and do not retake a direction a reverted round took.\n",
+                Check yourself with exactly this command: tfa --project \"{}\" verify --layers L1 --fast --module {m} --run \"{w}/{}\" --in-dir \"{w}/verify_in\" --out-dir \"{w}/verify_out\" --status \"{w}/status.json\" --out \"{w}/verify.json\" (all paths absolute, because tfa resolves relative paths against the project, not this dir). Time a kernel of your build with exactly: tfa --project \"{}\" kbench <kernel> --run \"{w}/{}\" --in-dir \"{w}/kbench_in\" --out \"{w}/kbench.json\"; see its registers, spills, stack and shared memory with: tfa --project \"{}\" native resources --dir \"{w}\"; measure after every change and keep going while it gets faster. GPU runs serialize themselves. Before you finish, add your round to SPEC.md ## Rounds ({}): what you changed and what you tried and dropped, each speed result as a `- [claim S-<n>]` with a step under spec/steps/ that re-times it with kbench (tfa spec check runs every step when you stop); read the earlier entries first, build on kept rounds and do not retake a direction a reverted round took.\n",
                 project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, project.display(), project.join(paths::SPEC_DOC).display(), w = std::path::absolute(self.wt(m)).unwrap_or(self.wt(m)).display()));
             }
         }
@@ -350,7 +350,12 @@ impl<'a> Flow<'a> {
     fn spec_context(&mut self) -> String {
         let crs = crate::contract_check::open_requests(&self.env.project);
         let list = if crs.is_empty() { "none".to_string() } else { crs.iter().map(|(id, t)| format!("- {id}: {}", crate::util::clip(t, 300))).collect::<Vec<_>>().join("\n") };
-        format!("\n\nOpen change requests in SPEC.md ({}): fold each into the contract and SPEC.md, then delete its line.\n{list}", self.abs(paths::SPEC_DOC).display())
+        let spec = match crate::spec_check::run(self.env, None) {
+            Ok(o) => format!("{}\n{}", o.verdict, crate::util::clip(o.text.trim(), 1500)),
+            Err(e) => format!("error: {e}"),
+        };
+        format!("\n\nOpen change requests in SPEC.md ({}): fold each into the contract and SPEC.md, then delete its line.\n{list}\n\
+            `tfa spec check` now: {spec}\nKeep SPEC.md current (glossary, claims with steps, design) so `tfa spec check` passes.", self.abs(paths::SPEC_DOC).display())
     }
 
     fn design_context(&mut self, why: &str) -> String {
@@ -934,7 +939,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let task = "Write native/contract.yaml for a new, fast native program computing what .tfa/baseline/spec.yaml records. \
                 Include an L3 statistics buffer (`truth: l3/<name>` for every name in .tfa/baseline/truth/l3.safetensors, with a count buffer `<buffer>_n`) so L3 can be verified, and a `setup:` list plus `truth:`/`init:` for every persistent buffer so training starts from the reference's initial state (see contract.md, rule initial-state). \
                 Design it new for this hardware and the lower bounds in .tfa/sol.json; the contract shape is in skills/training-fast-anything/contract-shape.md (kernels follow the step's data on chip, not the reference's functions). \
-                Write SPEC.md's glossary and design (what each kernel computes and why it is built this way). The flow runs `tfa native new`, `tfa sol` and the measurement.".to_string()
+                Write SPEC.md's glossary, design and claims with steps. The flow runs `tfa native new`, `tfa sol` and the measurement.".to_string()
                 + DESIGN_START
                 + &self.first_target().map(|(x, t, what)| format!(" Target: the first measured build is at least {x:.0}x {what}, a step of at most {t:.1} us, and later rounds only polish it, so the skeleton is chosen here with headroom.")).unwrap_or_default()
                 + &self.domain_note();
@@ -1189,6 +1194,14 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 let text = d.iter().map(|(k, (t, _))| format!("`{k}`:\n{t}")).collect::<Vec<_>>().join("\n");
                 if let Some(e) = items.get_mut(m) {
                     *e = format!("{e}\n\nHarness diagnosis (end measurement deep pass, ptxas, disasm; numbers to act on, not to re-measure):\n{text}");
+                }
+            }
+            if self.p(paths::SPEC_DOC).exists() {
+                if let Ok(sc) = crate::spec_check::run(self.env, None) {
+                    self.event(json!({"spec_check": sc.verdict}));
+                    if sc.verdict != "pass" {
+                        structural.push(format!("tfa spec check fails on the kept build (a claim's step no longer holds; fix the code or the claim):\n{}", crate::util::clip(sc.text.trim(), 1500)));
+                    }
                 }
             }
             if !structural.is_empty() {

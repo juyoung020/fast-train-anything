@@ -7,6 +7,37 @@ use std::path::Path;
 
 const SECTIONS: &[&str] = &["Glossary", "Blocking unknowns", "Design", "Kernel slots", "Change requests", "Measurements", "Rounds"];
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Lang {
+    Rust,
+    Native,
+    Python,
+}
+
+pub fn detect(project: &Path) -> Lang {
+    let has = |n: &str| project.join(n).exists();
+    if has("Cargo.toml") {
+        return Lang::Rust;
+    }
+    if has("CMakeLists.txt") || has("Makefile") || has("meson.build") || has("build.ninja") {
+        return Lang::Native;
+    }
+    let mut native = 0;
+    let mut py = 0;
+    if let Ok(rd) = std::fs::read_dir(project) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().to_lowercase();
+            if [".sln", ".vcxproj", ".cu", ".cpp", ".cc", ".c", ".h", ".hpp"].iter().any(|x| n.ends_with(x)) {
+                native += 1;
+            }
+            if n.ends_with(".py") || n == "pyproject.toml" || n == "setup.py" || n == "requirements.txt" {
+                py += 1;
+            }
+        }
+    }
+    if native > 0 && native >= py { Lang::Native } else if py > 0 { Lang::Python } else { Lang::Native }
+}
+
 fn write_new(p: &Path, s: &str, made: &mut Vec<String>, project: &Path) -> Res {
     if p.exists() {
         return Ok(());
@@ -17,6 +48,35 @@ fn write_new(p: &Path, s: &str, made: &mut Vec<String>, project: &Path) -> Res {
     std::fs::write(p, s).map_err(|e| format!("{}: {e}", p.display()))?;
     made.push(p.strip_prefix(project).unwrap_or(p).display().to_string().replace('\\', "/"));
     Ok(())
+}
+
+fn step0(project: &Path, lang: Lang, made: &mut Vec<String>) -> Res<String> {
+    let dir = project.join(paths::SPEC_STEPS);
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        if let Some(e) = rd.flatten().find(|e| e.file_name().to_string_lossy().starts_with("00_contract_check")) {
+            return Ok(format!("{}/{}", paths::SPEC_STEPS, e.file_name().to_string_lossy()));
+        }
+    }
+    match lang {
+        Lang::Rust => {
+            let d = dir.join("00_contract_check");
+            write_new(&d.join("Cargo.toml"), "[package]\nname = \"step_00_contract_check\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n", made, project)?;
+            write_new(&d.join("src/main.rs"), "fn main() {\n    let s = std::process::Command::new(\"tfa\").args([\"contract\", \"check\"]).status().expect(\"tfa on PATH\");\n    std::process::exit(s.code().unwrap_or(1));\n}\n", made, project)?;
+            Ok(format!("{}/00_contract_check", paths::SPEC_STEPS))
+        }
+        Lang::Python => {
+            write_new(&dir.join("00_contract_check.py"), "import subprocess, sys\nsys.exit(subprocess.call([\"tfa\", \"contract\", \"check\"]))\n", made, project)?;
+            Ok(format!("{}/00_contract_check.py", paths::SPEC_STEPS))
+        }
+        Lang::Native if cfg!(windows) => {
+            write_new(&dir.join("00_contract_check.cmd"), "@tfa contract check\r\n@exit /b %ERRORLEVEL%\r\n", made, project)?;
+            Ok(format!("{}/00_contract_check.cmd", paths::SPEC_STEPS))
+        }
+        Lang::Native => {
+            write_new(&dir.join("00_contract_check.sh"), "#!/bin/sh\nexec tfa contract check\n", made, project)?;
+            Ok(format!("{}/00_contract_check.sh", paths::SPEC_STEPS))
+        }
+    }
 }
 
 fn seed_terms(project: &Path) -> Vec<String> {
@@ -39,11 +99,13 @@ fn seed_terms(project: &Path) -> Vec<String> {
 
 pub fn bootstrap(project: &Path) -> Res<Vec<String>> {
     let mut made = vec![];
+    let lang = detect(project);
+    let step = step0(project, lang, &mut made)?;
     let spec = project.join(paths::SPEC_DOC);
     let mut md = std::fs::read_to_string(&spec).unwrap_or_default();
     let before = md.clone();
     if md.trim().is_empty() {
-        md = crate::glossary::SPEC_SKELETON.to_string();
+        md = crate::glossary::SPEC_SKELETON.replace("spec/steps/00_contract_check.py", &step);
     }
     for s in SECTIONS {
         if !md.lines().any(|l| l.strip_prefix("## ").is_some_and(|h| h.trim().eq_ignore_ascii_case(s))) {
@@ -66,8 +128,9 @@ pub fn bootstrap(project: &Path) -> Res<Vec<String>> {
 
 pub fn run(env: &Env) -> Res<Outcome> {
     let made = bootstrap(&env.project)?;
-    let text = if made.is_empty() { "bootstrap: already set up (SPEC.md, glossary, no-comments lint)".to_string() } else { format!("bootstrap: {}", made.join(", ")) };
-    Ok(Outcome::info(json!({"created": made}), text))
+    let lang = detect(&env.project);
+    let text = if made.is_empty() { "bootstrap: already set up (SPEC.md, spec/steps, glossary, no-comments lint)".to_string() } else { format!("bootstrap ({lang:?}): {}", made.join(", ")) };
+    Ok(Outcome::info(json!({"created": made, "lang": format!("{lang:?}")}), text))
 }
 
 #[cfg(test)]
@@ -83,7 +146,7 @@ mod tests {
         assert!(!a.is_empty());
         let md = std::fs::read_to_string(d.join("SPEC.md")).unwrap();
         assert!(md.contains("keep me") && md.contains("## Change requests"));
-        assert!(!d.join("spec").exists());
+        assert!(d.join("spec/steps/00_contract_check.py").exists());
         assert!(super::bootstrap(&d).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }

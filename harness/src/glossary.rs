@@ -344,7 +344,32 @@ pub fn replace_section(md: &str, name: &str, body: &str) -> String {
     v.join("\n") + "\n"
 }
 
-pub const SPEC_SKELETON: &str = "# SPEC\n\nThe design record of this project: what the native program computes and why it is built this way. Code carries no comments: every reason lives here.\nState only what is true now: replace or delete text that stopped being true (git keeps history).\n\n## Glossary\n\n## Blocking unknowns\n\n## Design\n\n## Kernel slots\n\n## Change requests\n\n## Measurements\n\n## Rounds\n\nOne entry per repair round, oldest first: the repair writes what it changed and what it tried and dropped (with its kbench time); the harness adds the measured result line.\n";
+pub const SPEC_SKELETON: &str = "# SPEC
+
+The design record of this project: what the native program computes and why it is built this way. Code carries no comments: every reason lives here, and every
+normative claim is a bullet `- [claim S-<n>] ... (spec/steps/NN_name.py)` that names the step reproducing it.
+State only what is true now: replace or delete text that stopped being true (git keeps history).
+`tfa spec check` runs every step. A change to behaviour or design updates this file and its steps first; the
+contract (native/contract.yaml) and the code are then regenerated to match.
+
+## Glossary
+
+## Blocking unknowns
+
+## Design
+
+- [claim S-001] the contract passes `tfa contract check` (spec/steps/00_contract_check.py)
+
+## Kernel slots
+
+## Change requests
+
+## Measurements
+
+## Rounds
+
+One entry per repair round, oldest first: the repair writes what it changed and what it tried and dropped, each speed claim as a claim with a step that re-times it; the harness adds the measured result line.
+";
 
 pub fn project_problems(project: &Path, root: Option<&Path>) -> Vec<Problem> {
     let fta = root.map(fta_glossary).unwrap_or_default();

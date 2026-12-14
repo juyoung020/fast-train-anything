@@ -66,8 +66,9 @@ tools:
     desc: Ask for a missing detail of the computation spec (module agents never see the reference); answered by the analysis role as a new spec.yaml entry, never as code.
   - tool: tfa_spec_check
     cli: tfa spec check
-    tier: cli_only
-    when_to_use: Use when FTA's own SPEC.md or spec/steps changed; nothing cheaper runs the step programs.
+    tier: core
+    roles: [planner, repair]
+    when_to_use: Use when SPEC.md or spec/steps changed; nothing cheaper runs the step programs.
     upstream_trigger: "SPEC.md edited"
     desc: Run every spec/steps program and check that each [claim] in SPEC.md names an existing step.
   - tool: tfa_glossary_check

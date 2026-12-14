@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+## [0.12.19] - 2026-12-15
+
+### Changed
+- 사용자 SPEC.md의 주장·단계 코드(spec/steps) 되살림: 주장은 단계 코드로 증명, 수리 에이전트의 `## Rounds` 속도 결과도 kbench로 다시 재는 단계로 적음
+- 수리 에이전트가 끝내려 할 때 Stop 훅이 `tfa spec check`를 돌려 단계가 실패하면 못 끝냄, 매 회차 측정 뒤 하네스도 돌려 실패를 다음 수리 항목에 넣음
+- 플래너·수리에 `tfa_spec_check` 도구 다시 엶
+
+### Fixed
+- native_new 테스트가 실행마다 598 MB 임시 폴더를 남기던 것(공유 폴더 하나를 재사용)
+
 ## [0.12.18] - 2026-12-15
 
 ### Added
@@ -473,7 +483,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.18...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.19...HEAD
+[0.12.19]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.18...v0.12.19
 [0.12.18]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.17...v0.12.18
 [0.12.17]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.16...v0.12.17
 [0.12.16]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.15...v0.12.16

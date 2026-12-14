@@ -348,7 +348,7 @@ fn stop_check(input: &Value, role: &str) -> Option<String> {
     let hits = crate::comments::scan_dir(&cwd);
     if !hits.is_empty() {
         let first: Vec<String> = hits.iter().take(3).map(|(f, l, t)| format!("{}:{l}: {t}", f.strip_prefix(&cwd).unwrap_or(f).display())).collect();
-        return Some(format!("COMMENTS: {} comment(s) in code; remove them and put the reason in SPEC.md ## Design\n{}", hits.len(), first.join("\n")));
+        return Some(format!("COMMENTS: {} comment(s) in code; remove them and put the reason in SPEC.md (with a step if it is a claim)\n{}", hits.len(), first.join("\n")));
     }
     if role != "repair" {
         return None;
@@ -375,6 +375,14 @@ fn stop_check(input: &Value, role: &str) -> Option<String> {
     });
     match shell(&verify, &project) {
         Ok(o) if o.status.success() => {
+            let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "tfa".into());
+            if project.join("SPEC.md").exists() {
+                match shell(&format!("\"{exe}\" --project \"{}\" spec check", project.display()), &project) {
+                    Ok(sc) if !sc.status.success() => return Some(format!("SPEC CHECK FAIL: a claim's step fails; fix the code or the claim\n{}", three_lines(&sc, true))),
+                    Err(e) => return Some(format!("SPEC CHECK FAIL: cannot run tfa spec check: {e}")),
+                    _ => {}
+                }
+            }
             let m = if module.is_empty() { "_".to_string() } else { module.clone() };
             let _ = std::fs::remove_file(project.join(format!(".tfa/hooks/stop_{m}.json")));
             let _ = std::fs::remove_file(project.join(format!(".tfa/stuck/{m}.json")));

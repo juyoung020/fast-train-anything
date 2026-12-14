@@ -26,6 +26,7 @@ pub const TOOLS: &[Tool] = &[
     Tool { name: "tfa_contract_check", sub: &["contract", "check"], read_only: true, destructive: false, params: &[("contract", "string", "contract path (default native/contract.yaml)", false, true)] },
     Tool { name: "tfa_verify", sub: &["verify"], read_only: false, destructive: false, params: &[("stage", "boolean", "only stage verify_in/", false, false), ("layers", "string", "L1,L2,L3", false, false), ("module", "string", "only this module's L1 cases", false, false), ("case", "string", "only this case", false, false), ("fast", "boolean", "deterministic sample", false, false), ("replay", "string", "modules to replace by recorded tensors (comma list)", false, false), ("run", "string", "native binary to run with --fta-verify first", false, false), ("flags_off", "string", "FTA_OFF for run", false, false), ("determinism", "boolean", "run L1/L2 twice and with a second launch shape; require bitwise-equal outputs", false, false)] },
     Tool { name: "tfa_kbench", sub: &["kbench"], read_only: false, destructive: false, params: &[("kernel", "string", "contract kernel name", true, true), ("cases", "integer", "L1 cases (default 4)", false, false), ("iters", "integer", "timed iterations (default 20)", false, false), ("run", "string", "native binary", false, false)] },
+    Tool { name: "tfa_spec_check", sub: &["spec", "check"], read_only: true, destructive: false, params: &[("only", "string", "run only steps whose path contains this", false, false)] },
     Tool { name: "tfa_native_resources", sub: &["native", "resources"], read_only: true, destructive: false, params: &[("dir", "string", "native tree to compile, e.g. your worktree (default: the project's native/; with dir nothing is written)", false, false), ("sm", "integer", "compute capability", false, false)] },
     Tool { name: "tfa_contract_request", sub: &["contract", "request"], read_only: false, destructive: false, params: &[("what", "string", "the contract change needed", true, true), ("why", "string", "", false, false), ("module", "string", "", false, false), ("kernel", "string", "", false, false)] },
     Tool { name: "tfa_glossary_check", sub: &["glossary", "check"], read_only: true, destructive: false, params: &[("contract", "string", "contract path (default native/contract.yaml)", false, true)] },
@@ -344,7 +345,7 @@ mod tests {
             l["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
         };
         let planner = names("planner");
-        for n in ["tfa_go", "tfa_sol", "tfa_verify", "tfa_onto_search", "tfa_glossary_check", "tfa_explain", "tfa_job_status", "tfa_result"] {
+        for n in ["tfa_go", "tfa_sol", "tfa_verify", "tfa_onto_search", "tfa_spec_check", "tfa_glossary_check", "tfa_explain", "tfa_job_status", "tfa_result"] {
             assert!(planner.iter().any(|x| x == n), "{n}");
         }
         let worker = names("worker");
