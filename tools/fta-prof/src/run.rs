@@ -447,9 +447,13 @@ pub fn deep_pass(o: &Opts, picks: &[String], secs: f64) -> Result<DeepResult, St
     Ok(DeepResult { passes: d.passes, range_ms: d.range_ms, pc_ms: d.pc_ms, pc_samples: d.pc_samples, wall_s: t.elapsed().as_secs_f64(), out: d })
 }
 
+pub const DEEP_MIN_SHARE: f64 = 0.01;
+
 pub fn pick_deep_kernels(s: &Session, re: Option<&str>, k: usize) -> Vec<String> {
     let re = re.and_then(|r| regex::Regex::new(r).ok());
-    s.kernel_totals().into_iter().filter(|x| re.as_ref().is_none_or(|r| r.is_match(&x.name))).take(k.max(1)).map(|x| x.name).collect()
+    let all = s.kernel_totals();
+    let total: u64 = all.iter().map(|x| x.total_ns).sum();
+    all.into_iter().filter(|x| re.as_ref().is_none_or(|r| r.is_match(&x.name)) && x.total_ns as f64 >= DEEP_MIN_SHARE * total as f64).take(k.max(1)).map(|x| x.name).collect()
 }
 
 fn launch_dir() -> PathBuf {

@@ -80,7 +80,7 @@ fn build(summary: &Value, kernels: &[Kernel], placements: &BTreeMap<String, Vec<
             continue;
         }
         let rule = f["id"].as_str().unwrap_or("").to_string();
-        let hay = format!("{} {}", f["where"].as_str().unwrap_or(""), f["evidence"].as_str().unwrap_or(""));
+        let hay = format!("{} {}", f["where"].as_str().or(f["where_"].as_str()).unwrap_or(""), f["evidence"].as_str().unwrap_or(""));
         let k = ks.iter().find(|k| hay.contains(&k.name));
         let sol = k.and_then(|k| sol_table.iter().find(|r| r["kernel"] == k.name.as_str())).and_then(|r| {
             Some(SolCell { bw_pct: r["bw_pct"].as_f64()?, flops_pct: r["flops_pct"].as_f64()?, bound: r["bound"].as_str().unwrap_or("").into() })
@@ -93,7 +93,7 @@ fn build(summary: &Value, kernels: &[Kernel], placements: &BTreeMap<String, Vec<
                 techniques.push(t.into());
             }
         }
-        let evidence = clip(&[f["where"].as_str().unwrap_or(""), f["evidence"].as_str().unwrap_or("")].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(": "), 400);
+        let evidence = clip(&[f["where"].as_str().or(f["where_"].as_str()).unwrap_or("").split('(').next().unwrap_or("").trim(), f["evidence"].as_str().unwrap_or("")].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(": "), 400);
         let level = crate::audit_types::finding_level(&rule, k.map(|k| k.name.as_str())).to_string();
         items.entry(module.clone()).or_default().push(AuditItem { module, kernel: k.map(|k| k.name.clone()), slot, finding: rule, severity: sev, techniques, sol, evidence, level });
     }

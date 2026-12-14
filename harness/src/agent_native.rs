@@ -791,7 +791,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 let ch = self.fta_prof().and_then(|mut c| {
                     let f = std::fs::File::create(&file).map_err(|e| e.to_string())?;
                     let f2 = f.try_clone().map_err(|e| e.to_string())?;
-                    c.args(["disasm", "--from"]).arg(&prof).args(["--kernel", k, "--top", "5"]).current_dir(&self.env.project).stdout(f).stderr(f2).stdin(std::process::Stdio::null());
+                    c.arg("disasm").args(shell_split(&self.run_cmd()).into_iter().take(1)).arg("--from").arg(&prof).args(["--kernel", k, "--top", "5"]).current_dir(&self.env.project).stdout(f).stderr(f2).stdin(std::process::Stdio::null());
                     c.spawn().map_err(|e| e.to_string())
                 });
                 disasm.insert(k.clone(), ch);
@@ -807,7 +807,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 }
                 None => lines.push("ptxas: no resources recorded for this kernel".into()),
             }
-            for f in an["analysis"]["findings"].as_array().into_iter().flatten().filter(|f| crate::gap::owner(&names, f["where"].as_str().unwrap_or("")).is_some_and(|o| o == k)) {
+            for f in an["analysis"]["findings"].as_array().into_iter().flatten().filter(|f| crate::gap::owner(&names, f["where"].as_str().or(f["where_"].as_str()).unwrap_or("")).is_some_and(|o| o == k)) {
                 evidence += 1;
                 lines.push(format!("deep pass {}: {}", f["id"].as_str().unwrap_or(""), crate::util::clip(f["evidence"].as_str().unwrap_or(""), 240)));
             }
@@ -837,7 +837,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         let out = self.abs(&format!(".tfa/diag/r{round}_{kernel}.check"));
         let ran = self.fta_prof().and_then(|mut c| {
             c.args(["--json", "check", "--tool", "racecheck,nan", "--kernel", kernel, "--max-launches", "4", "--timeout", "600", "--out"]).arg(&out).arg("--");
-            c.args(shell_split(&self.run_cmd())).current_dir(&self.env.project).stdin(std::process::Stdio::null());
+            c.args(shell_split(&self.run_cmd())).arg("--fta-final").env("FTA_FINAL_OUT", "").current_dir(&self.env.project).stdin(std::process::Stdio::null());
             let _g = crate::util::gpu_lock();
             c.output().map_err(|e| e.to_string())
         });
