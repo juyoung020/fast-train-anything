@@ -138,9 +138,9 @@ fn spawn_controller(cfg: Cfg) {
             match cmd {
                 control::Cmd::On(secs) => { let _ = e.enable(); deadline = secs.or(cfg.duration_s).map(|s| std::time::Instant::now() + std::time::Duration::from_secs_f64(s)); }
                 control::Cmd::Off => { e.disable(); deadline = None; }
-                control::Cmd::Flush => e.flush(false),
+                control::Cmd::Flush => e.flush(true),
                 control::Cmd::MemSnap => { hooks::snapshot(&e.cupti, hooks::SNAP_REQUEST); e.drain_side(); }
-                control::Cmd::Exit => { e.flush(false); std::process::exit(0); }
+                control::Cmd::Exit => { e.flush(true); std::process::exit(0); }
             }
         }
     });

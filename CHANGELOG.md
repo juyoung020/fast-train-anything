@@ -20,6 +20,7 @@
 - 재설계 전용 preflight 케이스 3개와 픽스처
 
 ### Fixed
+- 끝 측정의 추적이 가끔 커널·API 기록을 통째로 잃던 문제(cartpole7 1회차, cartpole8 0회차): 측정 끝의 flush·exit 명령이 강제 플러시가 아니어서 다 차지 않은 CUPTI 활동 버퍼가 버려짐, 이제 강제 플러시
 - 카운터 패스가 없을 때 수리 지시의 grid·block·regs·smem·waves가 `-`로 비던 문제: 추적 기록의 실행 모양, 정적 자원, sol.json의 waves로 채움
 
 ## [0.12.14] - 2026-12-14
