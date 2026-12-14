@@ -178,6 +178,7 @@ fn lock_contention() {
     let s = cpu_session(|i| cpu(i * MS, 1, if i % 2 == 0 { CpuState::Waiting { reason: "lock".into() } } else { CpuState::Running }, vec![fr("ntdll", "RtlAcquireSRWLockExclusive", Lang::Native)]));
     assert!((get(&s, "lock-contention").severity - 0.5).abs() < 0.01);
     assert!(!has(&cpu_session(|i| cpu(i * MS, 1, CpuState::Waiting { reason: "io".into() }, vec![fr("kernel32", "ReadFile", Lang::Native)])), "lock-contention"));
+    assert!(!has(&cpu_session(|i| cpu(i * MS, 1, CpuState::Waiting { reason: "sync".into() }, vec![fr("nvcuda64.dll", "cuStreamSynchronize", Lang::Native), fr("ntdll", "ZwWaitForSingleObject", Lang::Native)])), "lock-contention"), "a wait inside the CUDA driver is GPU sync, not a lock");
 }
 
 #[test]

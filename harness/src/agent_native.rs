@@ -580,9 +580,11 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let _g = crate::util::gpu_lock();
             let t0 = std::time::Instant::now();
             let mut ch = c.spawn().map_err(|e| format!("{}: {e}", fp.display()))?;
+            let status = crate::util::wait_timeout(&mut ch, timeout);
+            let t1 = std::time::Instant::now();
             let st = self.static_work();
-            self.event(json!({"static_work_s": t0.elapsed().as_secs_f64(), "static_work_error": st.err()}));
-            crate::util::wait_timeout(&mut ch, (timeout - t0.elapsed().as_secs_f64()).max(1.0))
+            self.event(json!({"measure_s": (t1 - t0).as_secs_f64(), "static_work_s": t1.elapsed().as_secs_f64(), "static_work_error": st.err()}));
+            status
         };
         let mut plain = String::new();
         if regions {

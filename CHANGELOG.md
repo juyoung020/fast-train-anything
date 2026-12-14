@@ -20,6 +20,8 @@
 - 재설계 전용 preflight 케이스 3개와 픽스처
 
 ### Fixed
+- CPU가 CUDA 드라이버 안에서 GPU를 기다리는 정상 대기를 fta-prof가 lock-contention(심각도 98%)으로 잡던 오탐
+- 끝 측정 중에 ptxas·sol 정적 작업을 프로파일러와 동시에 돌려 측정을 오염시키던 문제: 프로파일러가 끝난 뒤에 실행
 - 끝 측정의 추적이 가끔 커널·API 기록을 통째로 잃던 문제(cartpole7 1회차, cartpole8 0회차): 측정 끝의 flush·exit 명령이 강제 플러시가 아니어서 다 차지 않은 CUPTI 활동 버퍼가 버려짐, 이제 강제 플러시
 - 카운터 패스가 없을 때 수리 지시의 grid·block·regs·smem·waves가 `-`로 비던 문제: 추적 기록의 실행 모양, 정적 자원, sol.json의 waves로 채움
 

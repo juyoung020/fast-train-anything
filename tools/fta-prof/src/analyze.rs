@@ -518,9 +518,12 @@ fn r_oversub(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
     vec![finding("cpu-oversubscription", f, format!("{} threads sampled, {cores} cores", threads.len()), format!("{n} samples runnable-but-not-running ({:.0}%); {}", f * 100.0, top_of(&tops)))]
 }
+fn in_cuda(stack: &[Frame]) -> bool {
+    stack.iter().any(|f| { let m = f.module.to_ascii_lowercase(); m.starts_with("nvcuda") || m.starts_with("cudart") || m.starts_with("nvcudart") || m.starts_with("cupti") })
+}
 fn r_lock(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
     let (f, n, tops, mt) = cpu_frac(cx, Some(0), |c| match &c.state {
-        CpuState::Waiting { reason } => lock_re().is_match(reason) || c.stack.iter().rev().take(4).any(|fr| lock_re().is_match(&fr.func)),
+        CpuState::Waiting { reason } => !in_cuda(&c.stack) && (lock_re().is_match(reason) || c.stack.iter().rev().take(4).any(|fr| lock_re().is_match(&fr.func))),
         _ => false,
     });
     if f < 0.05 { return vec![]; }
