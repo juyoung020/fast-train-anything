@@ -12,7 +12,6 @@ The decisions follow P1-P7 in `../GLOSSARY.md` `## GPU optimization order`.
 - `stop`: step at most 1.2x the ideal bound, or every kernel above 5 % share is roofline-bound.
 - `replan`: design bound above 2x the ideal bound. The planner receives the reason and the kernels with the largest design bounds, and re-splits the contract.
 - `diagnose`: a kernel above 10x its design bound. The harness runs its deep pass (stage share, stall causes, spills, local working set) and a repair receives those numbers with the item.
-- `fix_cost_model`: a prediction miss above 2x; the flow reruns `tfa sol` with the calibration before deciding again.
 - `return_to_planner`: a kernel above 3x its design bound after a round, or two rounds under 3 % step gain. The planner receives the kernel, the reason and the algorithm menu.
 - `repair`: the kernels, ranked by step-time share, that cover at least 70 % of the implementation gap. Each owning module's repair receives its kernels' numbers and technique menu (`tfa card audit`).
 

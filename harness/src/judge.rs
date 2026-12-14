@@ -10,7 +10,6 @@ pub const REPAIR_COVER: f64 = 0.70;
 pub const KERNEL_STUCK_X: f64 = 3.0;
 pub const MIN_STEP_GAIN: f64 = 0.03;
 pub const STALL_ROUNDS: usize = 2;
-pub const PREDICTION_MISS_X: f64 = 2.0;
 pub const SLOWDOWN_X: f64 = 10.0;
 pub const STOP_IDEAL_X: f64 = 1.2;
 pub const SHARE_MIN: f64 = 0.05;
@@ -40,7 +39,6 @@ pub enum Decision {
     Replan { reason: String, kernels: Vec<String> },
     Repair { kernels: Vec<String>, reason: String },
     ReturnToPlanner { kernel: String, reason: String },
-    FixCostModel { kernels: Vec<String>, reason: String },
     Diagnose { kernel: String, hypothesis: String },
     Stop { reason: String },
     Remeasure { reason: String },
@@ -52,7 +50,6 @@ impl Decision {
             Decision::Replan { .. } => "replan",
             Decision::Repair { .. } => "repair",
             Decision::ReturnToPlanner { .. } => "return_to_planner",
-            Decision::FixCostModel { .. } => "fix_cost_model",
             Decision::Diagnose { .. } => "diagnose",
             Decision::Stop { .. } => "stop",
             Decision::Remeasure { .. } => "remeasure",
@@ -68,14 +65,13 @@ impl Decision {
             Decision::Repair { kernels, .. } => vec![format!("tfa card audit   (repair items for {})", kernels.join(", ")), "read expected_gain_us per kernel in .tfa/gap.json   (rank repairs by fta-prof expected gain)".into()],
             Decision::Replan { .. } => vec!["tfa onto search \"<bottleneck>\"   (fusion, layout or algorithm options)".into(), "tfa contract check".into(), "tfa sol".into()],
             Decision::ReturnToPlanner { kernel, .. } => vec![format!("tfa onto search \"{kernel}\"   (another algorithm from the menu)"), "tfa sol".into()],
-            Decision::FixCostModel { .. } => vec!["tfa sol   (prints calibrated predictions)".into()],
             Decision::Stop { .. } => vec!["tfa report".into()],
             Decision::Remeasure { .. } => vec!["repeat the end measurement".into()],
         }
     }
     pub fn reason(&self) -> String {
         match self {
-            Decision::Replan { reason, .. } | Decision::Repair { reason, .. } | Decision::ReturnToPlanner { reason, .. } | Decision::FixCostModel { reason, .. } | Decision::Stop { reason } | Decision::Remeasure { reason } => reason.clone(),
+            Decision::Replan { reason, .. } | Decision::Repair { reason, .. } | Decision::ReturnToPlanner { reason, .. } | Decision::Stop { reason } | Decision::Remeasure { reason } => reason.clone(),
             Decision::Diagnose { kernel, hypothesis } => format!("{kernel}: {hypothesis}"),
         }
     }
@@ -120,7 +116,6 @@ pub struct Input {
     pub largest_idle_gap: String,
     pub kernels: Vec<Kernel>,
     pub history_step_us: Vec<f64>,
-    pub model_fixed: bool,
 }
 
 fn fx(a: f64, b: f64) -> f64 {
@@ -216,20 +211,6 @@ pub fn decide(i: &Input) -> Decision {
         };
         let hypothesis = hypothesis + &phase_note(k);
         return Decision::Diagnose { kernel: k.name.clone(), hypothesis };
-    }
-    if !i.model_fixed {
-        let mut miss: Vec<(&Kernel, f64)> = measured.iter().filter_map(|k| {
-            let p = k.predicted_us.filter(|p| *p > 0.0)?;
-            let x = (k.measured_us / p).max(p / k.measured_us);
-            (x > PREDICTION_MISS_X).then_some((*k, x))
-        }).collect();
-        miss.sort_by(|a, b| b.1.total_cmp(&a.1));
-        if !miss.is_empty() {
-            return Decision::FixCostModel {
-                reason: format!("(d) prediction miss > {PREDICTION_MISS_X}x: {}", miss.iter().map(|(k, x)| format!("{} {x:.1}x", k.name)).collect::<Vec<_>>().join(", ")),
-                kernels: miss.iter().map(|(k, _)| k.name.clone()).collect(),
-            };
-        }
     }
     if !i.history_step_us.is_empty() {
         let mut stuck: Vec<&Kernel> = measured.iter().copied().filter(|k| fx(k.measured_us, k.bound_us) > KERNEL_STUCK_X).collect();
@@ -337,7 +318,6 @@ pub fn input_from(gap: &J, sol: &J, resources: &J, history: &[f64]) -> Input {
         largest_idle_gap: gap["step"]["idle_gaps"].as_array().and_then(|a| a.first()).map(|g| format!("{:.1} us at +{:.1} us after {}", g["dur_us"].as_f64().unwrap_or(0.0), g["start_us"].as_f64().unwrap_or(0.0), g["prev_api"].as_str().unwrap_or("-"))).unwrap_or_default(),
         kernels,
         history_step_us: history.to_vec(),
-        model_fixed: false,
     }
 }
 
@@ -358,7 +338,7 @@ pub fn contract_sha(project: &Path) -> String {
     std::fs::read(project.join(paths::CONTRACT)).map(|b| crate::util::sha256(&b)).unwrap_or_default()
 }
 
-pub fn evaluate(project: &Path, gap_path: &Path, model_fixed: bool, append: bool) -> Res<(Decision, J)> {
+pub fn evaluate(project: &Path, gap_path: &Path, append: bool) -> Res<(Decision, J)> {
     let gap = rd(gap_path);
     if gap["kernels"].as_array().is_none() {
         return Err(format!("{}: no end measurement (run the end measurement and gap analysis first)", gap_path.display()));
@@ -374,8 +354,7 @@ pub fn evaluate(project: &Path, gap_path: &Path, model_fixed: bool, append: bool
     let seen = round.is_some() && hist.iter().any(|h| h["round"].as_u64() == round);
     let prior: Vec<&J> = hist.iter().filter(|h| round.is_none() || h["round"].as_u64() != round).collect();
     let steps: Vec<f64> = prior.iter().filter_map(|h| h["measured_us"].as_f64()).collect();
-    let mut input = input_from(&gap, &sol, &resources, &steps);
-    input.model_fixed = model_fixed;
+    let input = input_from(&gap, &sol, &resources, &steps);
     let d = decide(&input);
     let parent = prior.last().and_then(|h| h["id"].as_u64());
     let id = history(project).len() as u64;
@@ -398,7 +377,7 @@ pub fn evaluate(project: &Path, gap_path: &Path, model_fixed: bool, append: bool
 }
 
 pub fn run(env: &Env, a: &JudgeArgs) -> Res<Outcome> {
-    let (_, out) = evaluate(&env.project, &env.path(&a.gap), false, !a.dry_run)?;
+    let (_, out) = evaluate(&env.project, &env.path(&a.gap), !a.dry_run)?;
     let text = serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?;
     Ok(Outcome::info(out, text))
 }
@@ -448,17 +427,6 @@ mod tests {
         assert!(matches!(decide(&i), Decision::Repair { .. }));
     }
 
-    #[test]
-    fn rule_d_prediction_miss_fixes_model_first() {
-        let mut i = base(vec![k("a", 25.0, 10.0)]);
-        i.kernels[0].predicted_us = Some(11.0);
-        assert!(matches!(decide(&i), Decision::FixCostModel { ref kernels, .. } if kernels == &vec!["a".to_string()]));
-        i.model_fixed = true;
-        assert!(matches!(decide(&i), Decision::Repair { .. }));
-        i.model_fixed = false;
-        i.kernels[0].predicted_us = Some(20.0);
-        assert!(matches!(decide(&i), Decision::Repair { .. }));
-    }
 
     #[test]
     fn rule_e_slowdown_diagnoses_thrashing() {
@@ -503,11 +471,11 @@ mod tests {
         std::fs::write(d.join(".tfa/gap.json"), gap.to_string()).unwrap();
         std::fs::write(d.join(".tfa/sol.json"), json!({"predicted_step_us": 90.0, "kernels": [{"kernel": "a", "min_time_us": 10.0, "predicted_us": 50.0}, {"kernel": "b", "min_time_us": 5.0, "predicted_us": 30.0, "waves": 0.2}]}).to_string()).unwrap();
         std::fs::write(d.join(".tfa/native/resources.json"), json!({"l1_bytes": 1024.0, "kernels": {"b": {"local_ws_bytes": 512.0}}}).to_string()).unwrap();
-        let (dec, out) = evaluate(&d, &d.join(".tfa/gap.json"), false, true).unwrap();
+        let (dec, out) = evaluate(&d, &d.join(".tfa/gap.json"), true).unwrap();
         assert!(matches!(dec, Decision::Repair { .. }));
         assert_eq!(out["decision"], "repair");
         assert!(out["next"][0].as_str().unwrap().starts_with("tfa card audit"));
-        let (_, out2) = evaluate(&d, &d.join(".tfa/gap.json"), false, true).unwrap();
+        let (_, out2) = evaluate(&d, &d.join(".tfa/gap.json"), true).unwrap();
         assert_eq!(out2["candidate"]["parent"], 0);
         assert!(d.join(JUDGE_OUT).exists());
         let i = input_from(&gap, &rd(&d.join(".tfa/sol.json")), &rd(&d.join(".tfa/native/resources.json")), &[]);
@@ -572,8 +540,8 @@ mod tests {
     fn revert_does_not_append_a_candidate() {
         let d = project("revert");
         let g0 = gap_for(&d, "run1", 0, 25.0);
-        evaluate(&d, &g0, false, true).unwrap();
-        let (_, out) = evaluate(&d, &g0, false, true).unwrap();
+        evaluate(&d, &g0, true).unwrap();
+        let (_, out) = evaluate(&d, &g0, true).unwrap();
         assert_eq!(out["appended"], false);
         assert_eq!(history(&d).len(), 1);
         let _ = std::fs::remove_dir_all(&d);
@@ -582,13 +550,13 @@ mod tests {
     #[test]
     fn history_is_filtered_by_run_and_contract() {
         let d = project("runs");
-        evaluate(&d, &gap_for(&d, "old", 0, 25.0), false, true).unwrap();
-        evaluate(&d, &gap_for(&d, "old", 1, 24.9), false, true).unwrap();
-        let (dec, out) = evaluate(&d, &gap_for(&d, "new", 0, 25.0), false, true).unwrap();
+        evaluate(&d, &gap_for(&d, "old", 0, 25.0), true).unwrap();
+        evaluate(&d, &gap_for(&d, "old", 1, 24.9), true).unwrap();
+        let (dec, out) = evaluate(&d, &gap_for(&d, "new", 0, 25.0), true).unwrap();
         assert!(matches!(dec, Decision::Repair { .. }), "{dec:?}");
         assert!(out["candidate"]["parent"].is_null());
         std::fs::write(d.join("native/contract.yaml"), "dims: {n: 1}\n").unwrap();
-        assert!(evaluate(&d, &d.join(".tfa/gap_r0.json"), false, true).is_err());
+        assert!(evaluate(&d, &d.join(".tfa/gap_r0.json"), true).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }
 

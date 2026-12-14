@@ -316,15 +316,7 @@ impl<'a> Flow<'a> {
 
     fn judge(&mut self) -> Option<Decision> {
         let gp = self.p(".tfa/gap.json");
-        match crate::judge::evaluate(&self.env.project, &gp, false, true) {
-            Ok((Decision::FixCostModel { kernels, reason }, _)) => {
-                self.event(json!({"judge": "fix_cost_model", "kernels": kernels, "reason": reason}));
-                let _ = self.sol();
-                match crate::judge::evaluate(&self.env.project, &gp, true, false) {
-                    Ok((d, out)) => { self.event(json!({"judge": out})); Some(d) }
-                    Err(e) => { self.event(json!({"judge_error": e})); None }
-                }
-            }
+        match crate::judge::evaluate(&self.env.project, &gp, true) {
             Ok((d, out)) => { self.event(json!({"judge": out})); Some(d) }
             Err(e) => { self.event(json!({"judge_error": e})); None }
         }

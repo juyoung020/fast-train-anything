@@ -261,7 +261,7 @@ fn p2_judge_replay(c: &Ctx) -> Res<V> {
     crate::util::write_json(&dir.join(".tfa/sol.json"), &json!({
         "device": {"name": "preflight-replay"}, "design_min_step_s": 44.4e-6, "ideal": {"min_step_s": 20.0e-6},
         "kernels": [{"kernel": "sim_step", "min_time_us": 30.0}, {"kernel": "observe", "min_time_us": 14.4}]}))?;
-    let (d, out) = crate::judge::evaluate(&dir, &gp, false, false)?;
+    let (d, out) = crate::judge::evaluate(&dir, &gp, false)?;
     let design = out["design_us"].as_f64().unwrap_or(0.0);
     let msg = format!("decision {} (design_us {design:.1}, want 44.4 from sol.json; not replan): {}", d.name(), crate::util::clip(&d.reason(), 160));
     let ok = (design - 44.4).abs() < 0.05 && !matches!(d, crate::judge::Decision::Replan { .. });
@@ -555,7 +555,7 @@ fn q1_kart_wall_replay(c: &Ctx) -> Res<V> {
     if !(1.0..crate::judge::SLOWDOWN_X).contains(&x) {
         return Ok(V::Fail(format!("setup: sim_step is {x:.1}x its bound (want 1-10x so rule (e) alone does not decide)")));
     }
-    let (d, _) = crate::judge::evaluate(&dir, &gp, false, false)?;
+    let (d, _) = crate::judge::evaluate(&dir, &gp, false)?;
     let mut bad = vec![];
     for f in ["local_ws_bytes", "l1_free_bytes", "spill_bytes"] {
         if !row[f].is_number() {
@@ -583,7 +583,7 @@ fn q1_no_vacuous_stop(c: &Ctx) -> Res<V> {
             {"kernel": "sim_step", "module": "sim", "class": "serial-latency", "measured_us_per_step": 12000.0, "bound_us": 11000.0, "gap_us": 1000.0},
             {"kernel": "observe", "module": "obs", "class": "serial-latency", "measured_us_per_step": 8000.0, "bound_us": 7500.0, "gap_us": 500.0}
         ]}))?;
-    let (d, _) = crate::judge::evaluate(&dir, &gp, false, false)?;
+    let (d, _) = crate::judge::evaluate(&dir, &gp, false)?;
     let msg = format!("96% idle + unattributed -> decision {}: {}", d.name(), crate::util::clip(&d.reason(), 200));
     Ok(if matches!(d, crate::judge::Decision::Diagnose { .. }) { V::Pass(msg) } else { V::Fail(msg) })
 }
@@ -699,7 +699,7 @@ fn b1_dram_ratio_diagnose(c: &Ctx) -> Res<V> {
     crate::util::write_json(&gp, &g)?;
     let row = g["kernels"].as_array().and_then(|a| a.iter().find(|r| r["kernel"] == "sim_step")).cloned().unwrap_or(J::Null);
     let ratio = row["dram_ratio"].as_f64().unwrap_or(0.0);
-    let (d, _) = crate::judge::evaluate(&dir, &gp, false, false)?;
+    let (d, _) = crate::judge::evaluate(&dir, &gp, false)?;
     let ok = (ratio - 3.0).abs() < 1e-6 && matches!(&d, crate::judge::Decision::Diagnose { kernel, hypothesis } if kernel == "sim_step" && hypothesis.contains("dram_ratio"));
     let msg = format!("sim_step dram_ratio {ratio:.2} (want 3), decision {}: {}", d.name(), crate::util::clip(&d.reason(), 160));
     Ok(if ok { V::Pass(msg) } else { V::Fail(msg) })
@@ -777,7 +777,7 @@ fn judge_case(c: &Ctx, case: &str, summary: &J, step_us: f64) -> Res<(J, crate::
     g["contract_sha"] = json!(crate::judge::contract_sha(&dir));
     let gp = dir.join(".tfa/gap.json");
     crate::util::write_json(&gp, &g)?;
-    let (d, _) = crate::judge::evaluate(&dir, &gp, false, false)?;
+    let (d, _) = crate::judge::evaluate(&dir, &gp, false)?;
     Ok((g, d))
 }
 
