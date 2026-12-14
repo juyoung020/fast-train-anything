@@ -1,4 +1,4 @@
-use crate::native_cli::{not_built, EvalArgs, Env};
+use crate::native_cli::{EvalArgs, Env};
 use crate::registry::{rollup, USAGE};
 use crate::util::*;
 use serde_json::Value as J;
@@ -43,8 +43,5 @@ pub fn report(env: &Env, a: &EvalArgs) -> Res<Outcome> {
 }
 
 pub fn run(env: &Env, a: &EvalArgs) -> Res<Outcome> {
-    match a.action.as_str() {
-        "report" => report(env, a),
-        _ => not_built("eval run"),
-    }
+    report(env, a)
 }

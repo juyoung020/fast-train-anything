@@ -494,9 +494,11 @@ impl Searcher {
     }
     pub fn closest_techniques(&self, qv: &[f32], k: usize) -> Vec<(String, f32, String)> {
         let Some(d) = &self.dense else { return vec![] };
+        let placed: std::collections::HashSet<&str> = self.cs.iter().filter(|c| c.kind == "card" && c.active).map(|c| c.tech.as_str()).collect();
+        let title: HashMap<&str, &str> = self.cs.iter().filter(|c| c.kind == "technique").map(|c| (c.tech.as_str(), c.summary.as_str())).collect();
         let mut best: HashMap<String, (f32, usize)> = HashMap::new();
         for (i, c) in self.cs.iter().enumerate() {
-            if !c.active || c.tech.is_empty() {
+            if !c.active || c.tech.is_empty() || !placed.is_empty() && !placed.contains(c.tech.as_str()) {
                 continue;
             }
             if let Some(v) = &d[i] {
@@ -507,7 +509,10 @@ impl Searcher {
                 }
             }
         }
-        let mut v: Vec<(String, f32, String)> = best.into_iter().map(|(t, (sc, i))| (t, sc, if self.cs[i].summary.is_empty() { self.cs[i].snippet.clone() } else { self.cs[i].summary.clone() })).collect();
+        let mut v: Vec<(String, f32, String)> = best.into_iter().map(|(t, (sc, i))| {
+            let d = title.get(t.as_str()).filter(|x| !x.is_empty()).map(|x| x.to_string()).unwrap_or_else(|| self.cs[i].snippet.clone());
+            (t, sc, d)
+        }).collect();
         v.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         v.truncate(k);
         v

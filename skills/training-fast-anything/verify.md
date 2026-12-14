@@ -1,4 +1,4 @@
-# Verification — the only gate
+# Verification — the correctness gate
 
 `tfa verify` is the only process that reads truth. It stages inputs in `verify_in/`, runs the native binary
 (`--run native/run`, a separate process started with `--fta-verify`), compares `verify_out/` with truth, and is the

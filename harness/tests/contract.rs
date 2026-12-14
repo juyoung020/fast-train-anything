@@ -200,3 +200,25 @@ fn spec_keeps_sections_it_does_not_know() {
     assert!(std::fs::read_to_string(&d).unwrap().contains("ppo_loss.stats"));
     let _ = std::fs::remove_file(d);
 }
+
+#[test]
+fn round_trip_has_no_side_doors() {
+    let (c, _s) = load();
+    let ps = tfa::contract_check::round_trips(&c);
+    has(&ps, "round-trip", &["buffer=state"]);
+    has(&ps, "round-trip", &["buffer=ep_t", "sim_step"]);
+    let mut c2 = c.clone();
+    let k = c2.kernels.iter_mut().find(|k| k.name == "gae").unwrap();
+    k.writes.push("rew_buf".into());
+    has(&tfa::contract_check::round_trips(&c2), "round-trip", &["buffer=rew_buf", "gae"]);
+}
+
+#[test]
+fn rng_once_belongs_to_a_loop_kernel_site() {
+    let (mut c, s) = load();
+    let k = c.kernels.iter_mut().find(|k| k.name == "reset_done").unwrap();
+    k.rng_once = vec!["nope.site".into()];
+    let ps = run(&c, &s);
+    has(&ps, "rng", &["rng_once site nope.site"]);
+    has(&ps, "rng", &["has rng_once but no loop:"]);
+}

@@ -75,19 +75,57 @@ fn command(step: &Path) -> Option<Command> {
 pub const STEP_TIMEOUT_S: f64 = 300.0;
 
 pub const MEASURED_FILES: &str = ".tfa/native/resources.json (tfa native resources: registers, shared memory, stack, spills), .tfa/gap.json (end measurement: us per kernel and phase, occupancy, waves, local bytes, bank conflicts) or .tfa/sol.json (tfa sol: bounds and op latencies)";
-const HW_WORDS: &[&str] = &["regs", "register", "spill", "smem", "shared memory", "sharedmem", "occupancy", "waves", "stack_bytes", "local memory", "bank conflict", "latency", "bandwidth", "us per", "step_us", "16384", "65536", "101376", "49152"];
+const HW_WORDS: &[&str] = &["regs", "register", "registers", "spill", "spills", "smem", "shared memory", "sharedmem", "occupancy", "waves", "stack_bytes", "local memory", "bank conflict", "bank conflicts", "latency", "bandwidth", "us per", "step_us"];
+const HW_NUMBERS: &[&str] = &["16384", "65536", "101376", "49152", "102400", "167936", "232448"];
 const MEASURED_REFS: &[&str] = &["resources.json", "gap.json", "sol.json", "speed.json", "kbench", "tfa native resources", "tfa sol"];
 
-pub fn hand_measured(step: &Path) -> Option<String> {
-    let mut text = String::new();
-    let files: Vec<PathBuf> = if step.is_dir() { std::fs::read_dir(step).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect() } else { vec![step.to_path_buf()] };
-    for f in files {
-        text += &std::fs::read_to_string(f).unwrap_or_default().to_lowercase();
+fn files_under(p: &Path, out: &mut Vec<PathBuf>) {
+    if p.is_dir() {
+        for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+            let q = e.path();
+            if q.file_name().is_some_and(|n| n != "target" && n != "__pycache__") {
+                files_under(&q, out);
+            }
+        }
+    } else if p.is_file() {
+        out.push(p.to_path_buf());
     }
-    if MEASURED_REFS.iter().any(|r| text.contains(r)) {
+}
+
+fn is_word(text: &str, w: &str) -> bool {
+    let b = text.as_bytes();
+    text.match_indices(w).any(|(i, _)| {
+        let ok = |c: Option<&u8>| c.is_none_or(|c| !(c.is_ascii_alphanumeric() || *c == b'_' || *c == b'.'));
+        ok(i.checked_sub(1).and_then(|j| b.get(j))) && ok(b.get(i + w.len()))
+    })
+}
+
+fn code_lines(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !(l.starts_with('#') || l.starts_with("//") || l.contains("print(") || l.contains("println!") || l.contains("eprint")))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub fn hand_measured(step: &Path) -> Option<String> {
+    let mut files = vec![];
+    files_under(step, &mut files);
+    let text: String = files.iter().map(|f| std::fs::read_to_string(f).unwrap_or_default().to_lowercase()).collect::<Vec<_>>().join("\n");
+    let code = code_lines(&text);
+    if let Some(n) = HW_NUMBERS.iter().find(|n| is_word(&code, n)) {
+        return Some(n.to_string());
+    }
+    let mut refs = code.clone();
+    if let Some(lib) = step.parent().and_then(|d| d.parent()).map(|d| d.join("lib")) {
+        let mut lf = vec![];
+        files_under(&lib, &mut lf);
+        refs += &lf.iter().map(|f| code_lines(&std::fs::read_to_string(f).unwrap_or_default().to_lowercase())).collect::<Vec<_>>().join("\n");
+    }
+    if MEASURED_REFS.iter().any(|r| refs.contains(r)) {
         return None;
     }
-    HW_WORDS.iter().find(|w| text.contains(*w)).map(|w| w.to_string())
+    HW_WORDS.iter().find(|w| is_word(&text, w)).map(|w| w.to_string())
 }
 
 fn run_step(c: &mut std::process::Command, project: &Path) -> Result<(bool, String), String> {
@@ -108,7 +146,7 @@ fn run_step(c: &mut std::process::Command, project: &Path) -> Result<(bool, Stri
 pub fn run(env: &Env, only: Option<&str>) -> Res<Outcome> {
     let project = std::path::absolute(&env.project).map_err(|e| e.to_string())?;
     let spec = project.join(paths::SPEC_DOC);
-    let md = std::fs::read_to_string(&spec).map_err(|_| format!("{} missing: tfa native new scaffolds it (the planner / spec-keeper writes it)", spec.display()))?;
+    let md = std::fs::read_to_string(&spec).map_err(|_| format!("{} missing: tfa native new scaffolds it (the planner writes it)", spec.display()))?;
     let cl = claims(&md);
     let all = steps(&project);
     let rel = |p: &Path| p.strip_prefix(&project).unwrap_or(p).display().to_string().replace('\\', "/");
@@ -167,7 +205,7 @@ pub fn run(env: &Env, only: Option<&str>) -> Res<Outcome> {
     if problems.len() > 8 {
         lines.push(format!("  ... {} more (--json)", problems.len() - 8));
     }
-    lines.push("fix: update SPEC.md and its steps first, then regenerate the contract/code (spec-keeper)".into());
+    lines.push("fix: update SPEC.md and its steps first, then regenerate the contract/code (planner)".into());
     Ok(Outcome::new("fail", data, lines.join("\n")))
 }
 
@@ -194,7 +232,7 @@ pub fn residue(project: &Path, md: &str, root: Option<&Path>) -> Vec<String> {
     }
     for r in crate::glossary::change_requests(md) {
         if r.status != "open" {
-            v.push(format!("SPEC.md {} [{}]: folded or rejected requests are deleted once the spec says the result", r.id, r.status));
+            v.push(format!("SPEC.md {} [{}]: a folded request is deleted once the spec says the result", r.id, r.status));
         }
     }
     for p in crate::glossary::project_problems(project, root) {
@@ -212,7 +250,16 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let a = d.join("19_regs.py");
         std::fs::write(&a, "cap = 16384 // (5 * 32)\nprint('regs', cap)\n").unwrap();
+        assert_eq!(super::hand_measured(&a).as_deref(), Some("16384"));
+        std::fs::write(&a, "regs = 96\nprint('PASS (tfa sol)', regs)\n").unwrap();
         assert_eq!(super::hand_measured(&a).as_deref(), Some("regs"));
+        let cg = d.join("20_rs");
+        std::fs::create_dir_all(cg.join("src")).unwrap();
+        std::fs::write(cg.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+        std::fs::write(cg.join("src/main.rs"), "fn main() { let spills = 0; assert!(spills == 0); }\n").unwrap();
+        assert_eq!(super::hand_measured(&cg).as_deref(), Some("spills"));
+        std::fs::write(&a, "import atexit\natexit.register(print)\n").unwrap();
+        assert_eq!(super::hand_measured(&a), None);
         std::fs::write(&a, "import json\nr = json.load(open('.tfa/native/resources.json'))\nprint(r['rollout']['regs'] <= 96)\n").unwrap();
         assert_eq!(super::hand_measured(&a), None);
         std::fs::write(&a, "print(sum([1, 2]) == 3)\n").unwrap();

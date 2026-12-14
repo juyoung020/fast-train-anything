@@ -86,10 +86,6 @@ impl Env {
     }
 }
 
-pub fn not_built<T>(name: &str) -> Res<T> {
-    Err(format!("not built yet: {name}"))
-}
-
 #[derive(Args, Debug, Clone)]
 #[command(about = "`tfa baseline` — the one start measurement: fta-prof runs the reference once under the shim.")]
 pub struct BaselineArgs {
@@ -393,15 +389,10 @@ pub struct GoNativeArgs {
 }
 
 #[derive(Args, Debug, Clone)]
-#[command(about = "`tfa eval run|report`")]
+#[command(about = "`tfa eval report`")]
 pub struct EvalArgs {
-    #[arg(value_parser = ["run", "report"])]
+    #[arg(value_parser = ["report"])]
     pub action: String,
-    #[arg(long, default_value = paths::EVAL_PROJECTS)]
-    pub projects: PathBuf,
-    #[arg(help = "`claude` or `stub:<dir>`")]
-    #[arg(long, default_value = "claude")]
-    pub agents: String,
     #[arg(long, default_value = paths::EVAL_RESULTS)]
     pub results: PathBuf,
 }

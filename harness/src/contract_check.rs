@@ -215,6 +215,14 @@ pub fn well_formed(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques:
             }
         }
     }
+    for k in &c.kernels {
+        for s in k.rng_once.iter().filter(|s| !k.rng.contains(s)) {
+            out.push(p("rng", format!("kernel={} rng_once site {s} is not in its rng list", k.name), "list the site under rng: too; rng_once marks which of them draw once per launch"));
+        }
+        if !k.rng_once.is_empty() && k.loop_dim.is_none() {
+            out.push(p("rng", format!("kernel={} has rng_once but no loop:", k.name), "rng_once is for a loop: kernel whose site draws once per launch; without loop: every site already draws once"));
+        }
+    }
     for k in c.kernels.iter().filter(|k| !k.rng.is_empty()) {
         let mut o = vec![];
         occ(&c.order, &k.name, 0, &mut o);
@@ -548,7 +556,7 @@ pub fn project_checks(c: &Contract, project: &Path, root: &Path, cpath: &Path) -
         out.push(p("glossary", g, "fix the SPEC.md ## Glossary entry in this task"));
     }
     for (f, what) in open_requests(project) {
-        out.push(p("change-request", format!("open change request {f} in SPEC.md: {}", crate::util::clip(&what, 80)), "fold it into the contract and the spec (or reject it); mark the line [folded] or [rejected] with the resolution"));
+        out.push(p("change-request", format!("open change request {f} in SPEC.md: {}", crate::util::clip(&what, 80)), "fold it into the contract and the spec, then delete its line"));
     }
     out
 }
@@ -735,17 +743,42 @@ pub fn project_glossary_findings(project: &Path, root: &Path) -> Vec<String> {
 
 pub fn round_trips(c: &Contract) -> Vec<Problem> {
     let step: BTreeSet<String> = flat_order(&c.order).into_iter().collect();
+    fn repeated(s: &[Step], inside: bool, out: &mut BTreeSet<String>) {
+        for x in s {
+            match x {
+                Step::Kernel(k) if inside => {
+                    out.insert(k.clone());
+                }
+                Step::Kernel(_) => {}
+                Step::Repeat(r) => repeated(&r.body, true, out),
+            }
+        }
+    }
+    let mut rep = BTreeSet::new();
+    repeated(&c.order, false, &mut rep);
+    let flat = flat_order(&c.order);
+    let mut pos: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for (i, k) in flat.iter().enumerate() {
+        pos.entry(k.as_str()).or_insert(i);
+    }
     let mut out = vec![];
     for b in &c.buffers {
-        if b.lifetime == crate::contract_types::Lifetime::Persistent {
-            continue;
-        }
         let in_step = |k: &&crate::contract_types::Kernel| step.contains(&k.name);
         let writers: Vec<&str> = c.kernels.iter().filter(in_step).filter(|k| k.writes.contains(&b.name)).map(|k| k.name.as_str()).collect();
-        let readers: Vec<&str> = c.kernels.iter().filter(in_step).filter(|k| k.launch.kind != crate::contract_types::LaunchKind::Copy && k.reads.contains(&b.name) && !writers.contains(&k.name.as_str())).map(|k| k.name.as_str()).collect();
-        if !writers.is_empty() && !readers.is_empty() {
-            out.push(p("round-trip", format!("buffer={} is written by {} and read by {} inside the step: a global-memory round trip (B3, B10)", b.name, writers.join(", "), readers.join(", ")),
-                "fuse the writer and the reader into one kernel: the data stays in shared memory or registers, and a dependency across blocks meets at a grid sync or cluster barrier inside the kernel"));
+        let readers: Vec<&str> = c
+            .kernels
+            .iter()
+            .filter(in_step)
+            .filter(|k| k.launch.kind != crate::contract_types::LaunchKind::Copy && k.reads.contains(&b.name))
+            .filter(|k| {
+                let at = pos.get(k.name.as_str()).copied().unwrap_or(usize::MAX);
+                writers.iter().any(|w| *w != k.name && pos.get(*w).is_some_and(|p| *p < at)) || rep.contains(&k.name) && writers.iter().any(|w| rep.contains(*w))
+            })
+            .map(|k| k.name.as_str())
+            .collect();
+        if !readers.is_empty() {
+            out.push(p("round-trip", format!("buffer={} is written by {} and read by {} inside the step, across a kernel boundary: a global-memory round trip (B3, B10)", b.name, writers.join(", "), readers.join(", ")),
+                "fuse the writer and the reader into one kernel (a `repeat` around a kernel becomes `loop:` inside it): the data stays in shared memory or registers, and a dependency across blocks meets at a grid sync or cluster barrier inside the kernel"));
         }
     }
     out

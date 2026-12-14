@@ -220,3 +220,18 @@ fn agents_use_the_measurement_tools_and_core_parts() {
     assert!(bash("cuobjdump --dump-resource-usage a.exe").unwrap().contains("resources.json"));
     assert!(bash("tfa native resources").is_none());
 }
+
+#[test]
+fn measurement_blocks_have_no_side_doors() {
+    let (p, r) = project("sidedoors");
+    let f = p.join("native/sim/kernels/sim_step.cu");
+    let multi = pre_tool_use(&call(&p, "MultiEdit", json!({"file_path": f.to_string_lossy(), "edits": [{"old_string": "a", "new_string": "cudaEventRecord(e);"}]})), "worker", Some(&r));
+    assert!(multi.unwrap().contains("hand-made timing"));
+    let split = pre_tool_use(&call(&p, "Write", json!({"file_path": f.to_string_lossy(), "content": "for (int o = 16; o > 0; o >>= 1) {\n  float t = __shfl_xor_sync(0xffffffffu, v, o);\n  v = v + t;\n}"})), "worker", Some(&r));
+    assert!(split.unwrap().contains("warp_reduce"));
+    let bash = |cmd: &str| pre_tool_use(&call(&p, "Bash", json!({"command": cmd})), "worker", Some(&r));
+    assert!(bash("cat > native/sim/kernels/t.cu <<'EOF'\ncudaEventRecord(a);\nEOF").unwrap().contains("hand-made timing"));
+    assert!(bash("ptxas -v x.ptx").unwrap().contains("tfa native resources"));
+    let spec = pre_tool_use(&call(&p, "Write", json!({"file_path": p.join("SPEC.md").to_string_lossy(), "content": "Timing comes from the harness, never std::chrono in the program."})), "planner", Some(&r));
+    assert!(spec.is_none(), "{spec:?}");
+}

@@ -159,8 +159,8 @@ fn project(name: &str) -> P {
     rt::save(&b.join("speed.json"), &rt::Speed { steps_per_s: 1000.0, env_steps_per_s: 8000.0, step_median_us: 1000.0, env_per_step: 8, confidence: "ok".into(), ..Default::default() }).unwrap();
     w(&stub.join("planner/plan/native/contract.yaml"), CONTRACT);
     w(&stub.join("planner/replan/native/contract.yaml"), CONTRACT);
-    w(&stub.join("worker/obs/obs/kernels/observe.cu"), "// FILLED observe\n");
-    w(&stub.join("worker/sim/sim/kernels/sim_step.cu"), "// FILLED sim_step\n");
+    w(&stub.join("worker/obs/obs/kernels/observe.cu"), "#define FILLED_observe 1\n");
+    w(&stub.join("worker/sim/sim/kernels/sim_step.cu"), "#define FILLED_sim_step 1\n");
     let tools = base.join("tools");
     w(&tools.join("fake_native.py"), FAKE_NATIVE);
     w(&tools.join("fake_prof.py"), FAKE_PROF);
@@ -230,7 +230,7 @@ fn flow_progress_from_status_json_only() {
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let p = project("status");
     std::fs::create_dir_all(p.stub.join("worker/sim/r0")).unwrap();
-    w(&p.stub.join("repair/sim/sim/kernels/sim_step.cu"), "// FILLED by repair\n");
+    w(&p.stub.join("repair/sim/sim/kernels/sim_step.cu"), "#define FILLED_by_repair 1\n");
     let (o, flow) = p.go(3);
     assert_eq!(o.verdict, "pass", "{}", o.text);
     assert_eq!(agents(&flow, "repair"), ["sim"], "only the module failing in status.json is repaired");
@@ -273,7 +273,7 @@ fn flow_repairs_then_remeasures() {
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let p = project("remeasure");
     p.findings(1, json!([slot_finding("sim_step", "register-spill")]));
-    w(&p.stub.join("repair/sim/sim/kernels/sim_step.cu"), "// FILLED FAST\n");
+    w(&p.stub.join("repair/sim/sim/kernels/sim_step.cu"), "#define FILLED_FAST 1\n");
     let (o, flow) = p.go(3);
     assert_eq!(o.verdict, "pass", "{}", o.text);
     assert_eq!(p.prof_calls(), 2, "repair -> one more end measurement");
@@ -288,7 +288,7 @@ fn flow_keeps_fastest_passing_build() {
     let p = project("fastest");
     p.findings(1, json!([slot_finding("sim_step", "register-spill")]));
     p.findings(2, json!([slot_finding("sim_step", "register-spill")]));
-    w(&p.stub.join("repair/sim/sim/kernels/sim_step.cu"), "// FILLED SLOW\n");
+    w(&p.stub.join("repair/sim/sim/kernels/sim_step.cu"), "#define FILLED_SLOW 1\n");
     let (o, flow) = p.go(1);
     assert_eq!(o.verdict, "pass", "{}", o.text);
     assert_eq!(p.prof_calls(), 2);

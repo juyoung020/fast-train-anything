@@ -33,7 +33,7 @@ impl Toy {
             BufDesc { name: "x", dtype: DType::F32, layout: Layout::RowMajor, shape: &[E, 4], offset: 0, bytes: E * 16, env_axis: Some(0), owner: "sim" },
             BufDesc { name: "y", dtype: DType::F32, layout: Layout::RowMajor, shape: &[E, 4], offset: E * 16, bytes: E * 16, env_axis: Some(0), owner: "sim" },
         ];
-        let kernels = vec![KernelDesc { name: "sim_step", module: "sim", stream: 0, rng: &[], captured: true, loop_n: 1 }];
+        let kernels = vec![KernelDesc { name: "sim_step", module: "sim", stream: 0, rng: &[], rng_once: &[], captured: true, loop_n: 1 }];
         Toy { ctx, fix, bufs, kernels, order: vec![Step::Kernel(0)], calls: std::sync::atomic::AtomicU64::new(0) }
     }
 }

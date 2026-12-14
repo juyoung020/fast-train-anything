@@ -55,7 +55,7 @@ impl Program {
                 .iter()
                 .map(|b| BufDesc { name: b.name, dtype: dtype(b.dtype), layout: layout(b.layout), shape: b.shape, offset: b.offset, bytes: b.bytes, env_axis: b.env_axis, owner: b.owner })
                 .collect(),
-            kernels: fta_gen::KERNELS.iter().map(|k| KernelDesc { name: k.name, module: k.module, stream: k.stream, rng: k.rng, captured: k.captured, loop_n: k.loop_n }).collect(),
+            kernels: fta_gen::KERNELS.iter().map(|k| KernelDesc { name: k.name, module: k.module, stream: k.stream, rng: k.rng, rng_once: k.rng_once, captured: k.captured, loop_n: k.loop_n }).collect(),
             order: order(fta_gen::ORDER),
             ctl: std::sync::atomic::AtomicU64::new(0),
         }

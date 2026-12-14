@@ -148,18 +148,11 @@ pub fn check_terms(terms: &[(String, Term)], code: &str, std: &[String]) -> Vec<
     out
 }
 
-fn brief_of(role: &str) -> &str {
-    match role {
-        "spec" | "spec-keeper" | "analysis" => "spec-keeper",
-        r => r,
-    }
-}
-
 pub fn glossary_slice_in(root: Option<&Path>, project: Option<&Path>, role: &str, module: &str) -> String {
     let mut proj = project.map(project_glossary).unwrap_or_default();
     let m = module.to_lowercase();
     proj.sort_by_key(|t| !(m.is_empty() || t.def.to_lowercase().contains(&m) || t.term.to_lowercase().contains(&m)));
-    let brief = root.and_then(|r| std::fs::read_to_string(r.join(format!("skills/training-fast-anything/agents/{}.md", brief_of(role)))).ok()).unwrap_or_default().to_lowercase();
+    let brief = root.and_then(|r| std::fs::read_to_string(r.join(format!("skills/training-fast-anything/agents/{role}.md"))).ok()).unwrap_or_default().to_lowercase();
     let mut general = root.map(fta_glossary).unwrap_or_default();
     general.sort_by_key(|t| !brief.contains(&t.term.to_lowercase()));
     let mut out = String::from("Glossary (use these words in these senses):\n");

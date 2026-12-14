@@ -6,6 +6,36 @@
 
 ## [Unreleased]
 
+## [0.12.6] - 2026-12-14
+
+### Added
+- 계약 `rng_once`: `loop:` 커널 안에서 반복마다 뽑는 난수와 실행당 한 번 뽑는 난수(셔플 등)를 한 커널에 함께 둘 수 있음
+- `## Measured`에 측정된 지연 전부(f64 FMA, 공유 메모리 읽기, 블록·그리드 동기화, 그래프 노드, SM 수)
+
+### Changed
+- 왕복 금지 규칙의 우회 길을 막음: 지속 버퍼, 읽으며 쓰기 선언, `repeat` 안 자기 왕복도 왕복으로 판정
+- 커널 하한 합이 이상 하한보다 낮으면 커널별 하한을 이상 하한 몫으로 올려 판정기가 지연 바운드 커널을 오판정하지 않음, 보정 기록에서는 제외
+- 첫 설계 원칙(이상 하한에서 시작, 모든 스레드가 매 단계 일함)을 재설계 지시문과 설계자 문서에도 넣고, 시작 측정이 없어도 빠지지 않게 함
+- 계약서 예시를 커널 하나(`loop:`) 설계로 교체
+- `## Measured`는 계약 커널만 싣고, 오래된 자원 측정은 싣지 않음
+- 문서가 첫 설계 목표(CPU 100배·PyTorch GPU 10배)와 맞게: SKILL.md·README·판정 문서·`tfa sol` 목표 문장의 "정확성이 유일한 관문" 삭제, RL·시뮬 도메인 문서의 커널 여러 개 분할 안내를 커널 하나 설계로
+- 실행 보고서(report.html)를 한국어로, 비교 기준(원본 CPU 또는 PyTorch GPU)을 이름으로 밝히고 느려졌으면 느림으로 표시
+- 온톨로지 기법 추천은 모듈 카드가 이번 버전에 배치한 기법만(`none`·`v2` 제외), 각 기법 제목으로; 강화학습 고정 질의 3개 삭제
+- `tfa native lint` 실패는 실행 실패
+- 변경 요청은 계약·스펙에 반영한 뒤 줄을 지움(거절 선택지 삭제)
+- FTA 자체 SPEC.md의 핵심 문장 5개를 실행되는 스텝으로 검사(`spec/steps/`)
+
+### Removed
+- 판정기의 차단 사유(`.tfa/blockers.jsonl`) 탈출구: 근거가 사실상 늘 붙어 정지 판정이 저절로 났음
+- 허용 오차 1e-3 초과를 허락하는 `--allow-large-tolerance`, 실패 허용 목록·사용자에게 묻기 안내(numerics.md·kernels.md), 직접 시간 재기 안내
+- 스펙 관리자 역할 문서(`agents/spec-keeper.md`, 실행되지 않던 역할)
+- `tfa eval run`(만들어지지 않은 껍데기), 저장소에 남아 있던 `harness_h1/` 사본 68개와 `.fta-prof/launch` 실행 기록
+- FTA SPEC.md의 낡은 문장: 없는 도구 등급·역할, 완료된 이력, CR-20(이유 적으면 통과)·CR-25(설계 3~4개 나열)
+
+### Fixed
+- 훅이 MultiEdit, Bash로 쓴 코드, 여러 줄 리덕션, `ptxas` 직접 실행, `Measure-Command`·`hyperfine` 시간 재기를 놓치던 문제, SPEC.md 같은 글에서 도구 이름만 써도 막던 문제
+- 스펙 검사가 print·주석 안 파일 이름으로 손계산을 통과시키던 문제, 하드웨어 한도 숫자를 직접 쓰는 것, Cargo 스텝의 `src/` 미검사
+
 ## [0.12.5] - 2026-12-14
 
 ### Changed
@@ -316,7 +346,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.5...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.6...HEAD
+[0.12.6]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.5...v0.12.6
 [0.12.5]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.3...v0.12.4
 [0.12.3]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.2...v0.12.3

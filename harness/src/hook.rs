@@ -122,7 +122,7 @@ fn edit_block(p: &str, project: &str, reference: Option<&str>, role: &str) -> Op
 
 fn answer_key_block(p: &str) -> Option<String> {
     let p = p.to_ascii_lowercase();
-    (p.contains("harness/tests/fixtures") || p.contains("harness_h1/")).then(|| "blocked: the plugin's test fixtures are answer keys of other projects; design from this project's spec and recorded truth".into())
+    p.contains("harness/tests/fixtures").then(|| "blocked: the plugin's test fixtures are answer keys of other projects; design from this project's spec and recorded truth".into())
 }
 
 fn read_block(p: &str, reference: Option<&str>) -> Option<String> {
@@ -191,7 +191,12 @@ fn prof_cmd_block(cmd: &str) -> Option<String> {
 }
 
 const TIMING: &[&str] = &["cudaEventRecord", "cudaEventElapsedTime", "clock64(", "globaltimer", "QueryPerformanceCounter", "std::chrono", "Instant::now", "perf_counter", "time.time(", "timeit", "process_time"];
-const RESOURCES_CMD: &[&str] = &["-xptxas", "--resource-usage", "cuobjdump", "nvdisasm", "-res-usage", "--ptxas-options"];
+const RESOURCES_CMD: &[&str] = &["-xptxas", "--resource-usage", "cuobjdump", "nvdisasm", "-res-usage", "--ptxas-options", "ptxas ", "ptxas.exe", " -ptx", "--keep", "measure-command", "hyperfine", "get-date", "date +%s"];
+const CODE_EXT: &[&str] = &["cu", "cuh", "h", "hpp", "c", "cc", "cpp", "rs", "py"];
+
+fn is_code(p: &str) -> bool {
+    Path::new(p).extension().and_then(|e| e.to_str()).is_some_and(|e| CODE_EXT.contains(&e.to_ascii_lowercase().as_str()))
+}
 
 pub fn self_measure_block(text: &str) -> Option<String> {
     let hit = TIMING.iter().find(|t| text.contains(*t))?;
@@ -202,7 +207,7 @@ pub fn core_part_block(text: &str) -> Option<String> {
     let lower = text.to_lowercase();
     let part = if ["0xd2511f53", "0xcd9e8d57", "curand_init", "curand_uniform", "curandstate"].iter().any(|t| lower.contains(t)) {
         "philox (philox4x32, fta_u01, fta_rng_call: the counter-based stream verification injects into)"
-    } else if text.lines().any(|l| (l.contains("__shfl_xor_sync") || l.contains("__shfl_down_sync")) && (l.contains("+=") || l.contains("+ __shfl") || l.contains("fmaxf"))) {
+    } else if (text.contains("__shfl_xor_sync") || text.contains("__shfl_down_sync")) && (text.lines().any(|l| (l.contains("__shfl_xor_sync") || l.contains("__shfl_down_sync")) && (l.contains("+=") || l.contains("+ __shfl") || l.contains("fmaxf") || l.contains("__fadd"))) || [">>= 1", "/= 2", "<<= 1", "*= 2"].iter().any(|t| text.contains(t))) {
         "reduce (warp_reduce, block_reduce with FTA_SUM / FTA_ABSMAX)"
     } else {
         return None;
@@ -232,8 +237,10 @@ pub fn pre_tool_use(input: &Value, role: &str, reference: Option<&Path>) -> Opti
         if let Some(r) = paths().iter().find_map(|p| edit_block(p, &project, reference, role)) {
             return Some(r);
         }
-        if !role.is_empty() {
-            let text = [ti["content"].as_str(), ti["new_string"].as_str()].into_iter().flatten().collect::<Vec<_>>().join("\n");
+        if !role.is_empty() && paths().iter().any(|p| is_code(p)) {
+            let mut text: Vec<&str> = [ti["content"].as_str(), ti["new_string"].as_str()].into_iter().flatten().collect();
+            text.extend(ti["edits"].as_array().into_iter().flatten().filter_map(|e| e["new_string"].as_str()));
+            let text = text.join("\n");
             return self_measure_block(&text).or_else(|| core_part_block(&text));
         }
         return None;
@@ -250,7 +257,7 @@ pub fn pre_tool_use(input: &Value, role: &str, reference: Option<&Path>) -> Opti
         }
         if tool == "Bash" {
             let cmd = ti["command"].as_str().unwrap_or("");
-            if let Some(r) = prof_cmd_block(cmd).or_else(|| self_measure_cmd_block(cmd)).or_else(|| answer_key_block(&cmd.replace('\\', "/"))) {
+            if let Some(r) = prof_cmd_block(cmd).or_else(|| self_measure_cmd_block(cmd)).or_else(|| self_measure_block(cmd)).or_else(|| core_part_block(cmd)).or_else(|| answer_key_block(&cmd.replace('\\', "/"))) {
                 return Some(r);
             }
         }

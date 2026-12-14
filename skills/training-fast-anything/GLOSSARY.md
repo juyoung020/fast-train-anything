@@ -105,7 +105,6 @@ One name per thing: FTA documents, contract fields, tool output and briefs use t
 **Change request**: a request in SPEC.md by an agent that cannot follow the contract (`tfa contract request`).
 **End measurement**: the one measurement after the build, per kernel predicted vs measured (`gap.json`).
 **Planner**: the role that reads the reference and writes the living spec, steps and contract (`planner`).
-**Spec-keeper**: the role that keeps the living spec and its steps true (`spec`).
 **Worker**: the role that fills one module's kernel slots once (`worker`).
 **Repair**: the role that resolves one verify failure or speed gap (`repair`).
 **Variant**: one of at most two designs of one kernel; the end measurement keeps one (`FTA_VARIANT`).

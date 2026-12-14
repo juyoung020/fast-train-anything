@@ -82,11 +82,13 @@ pub fn record_in(dir: &Path, gpu: &str, tag: &str, samples: &[(String, f64, f64)
 
 pub fn samples_from(gap: &J, sol: &J, slots: &BTreeMap<String, String>) -> Vec<(String, f64, f64)> {
     let raw = |k: &str| sol["kernels"].as_array().and_then(|a| a.iter().find(|x| x["kernel"].as_str() == Some(k)))
+        .filter(|x| x["floored_by_ideal"].as_bool() != Some(true))
         .and_then(|x| x["raw_predicted_us"].as_f64().or(x["min_time_us"].as_f64()));
     gap["kernels"].as_array().into_iter().flatten().filter_map(|r| {
         let k = r["kernel"].as_str()?;
         let m = r["measured_us_per_step"].as_f64()?;
-        let p = raw(k).or(r["bound_us"].as_f64())?;
+        let floored = sol["kernels"].as_array().is_some_and(|a| a.iter().any(|x| x["kernel"].as_str() == Some(k) && x["floored_by_ideal"].as_bool() == Some(true)));
+        let p = if floored { None } else { raw(k).or(r["bound_us"].as_f64()) }?;
         let class = slots.get(k).cloned().filter(|s| !s.is_empty()).unwrap_or_else(|| "none".into());
         Some((class, m, p))
     }).collect()

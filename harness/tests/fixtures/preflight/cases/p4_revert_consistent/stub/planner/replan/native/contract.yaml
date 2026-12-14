@@ -2,11 +2,12 @@ dims: {n_env: 8, obs: 4}
 buffers:
   - {name: state,   shape: [n_env, obs], dtype: f32, owner_module: sim, readers: [obs], lifetime: persistent, truth: physics_step/in/state, units: raw}
   - {name: obs_buf, shape: [1, n_env, obs], dtype: f32, owner_module: obs, lifetime: iteration}
+  - {name: aux,     shape: [n_env], dtype: f32, owner_module: sim, lifetime: iteration}
 kernels:
   - {name: observe,  module: obs, slot: observe, reads: [state], writes: [obs_buf], launch: {over: [n_env]}}
   - {name: sim_step, module: sim, slot: integrator, reads: [state], writes: [state], launch: {over: [n_env]}}
   - {name: init_state, module: sim, slot: reset, reads: [], writes: [state], launch: {over: [n_env]}}
-  - {name: sim_aux,  module: sim, slot: integrator, reads: [state], writes: [state], launch: {over: [n_env]}}
+  - {name: sim_aux,  module: sim, slot: integrator, reads: [], writes: [aux], launch: {over: [n_env]}}
 setup: [init_state]
 order: [observe, sim_step, sim_aux]
 flags:

@@ -354,7 +354,7 @@ impl<'a> Flow<'a> {
             Ok(o) => format!("{}\n{}", o.verdict, crate::util::clip(o.text.trim(), 1500)),
             Err(e) => format!("error: {e}"),
         };
-        format!("\n\nOpen change requests in SPEC.md ({}): fold each into the contract and SPEC.md, or reject it, and mark its line [folded] or [rejected] with the resolution.\n{list}\n\
+        format!("\n\nOpen change requests in SPEC.md ({}): fold each into the contract and SPEC.md, then delete its line.\n{list}\n\
             `tfa spec check` now: {spec}\nKeep SPEC.md current (glossary, claims with steps, design) so `tfa spec check` passes.", self.abs(paths::SPEC_DOC).display())
     }
 
@@ -390,7 +390,7 @@ impl<'a> Flow<'a> {
                 self.event(json!({"planner_stopped": if dead { "no exit code and an empty log" } else { "agents unavailable" }}));
                 return Ok(false);
             }
-            extra = format!("\n\nThe previous attempt failed `tfa contract check`:\n{text}\nFix native/contract.yaml and SPEC.md (fold or reject every open change request).");
+            extra = format!("\n\nThe previous attempt failed `tfa contract check`:\n{text}\nFix native/contract.yaml and SPEC.md (fold every open change request and delete its line).");
         }
         Ok(false)
     }
@@ -716,8 +716,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         self.stage("replan")?;
         let before = self.contract().map(|c| module_signatures(&c)).unwrap_or_default();
         let task = format!("Re-split the contract (round {round}). The gap is structural, not inside one slot:\n{why}\n\
-            Change native/contract.yaml (fuse or split kernels, change buffers, layouts, streams, setup) so the gap closes and the step moves fewer bytes and launches fewer passes; keep kernel names that survive so their slot bodies carry over. \
-            Slot bodies of surviving kernels carry over; the flow runs `tfa native new --force`, regenerates the rest and re-verifies.");
+            Change native/contract.yaml (fuse kernels, change buffers, layouts, streams, setup) so the gap closes and the step moves fewer bytes and launches fewer passes; keep kernel names that survive so their slot bodies carry over. \
+            Slot bodies of surviving kernels carry over; the flow runs `tfa native new --force`, regenerates the rest and re-verifies.{DESIGN_START}");
         if !self.plan("replan", task)? {
             return Ok(false);
         }
@@ -831,25 +831,6 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         text
     }
 
-    fn confirm_blockers(&mut self, round: usize) {
-        let p = self.p(crate::judge::BLOCKERS);
-        let rows = read_jsonl(&p).unwrap_or_default();
-        let confirmed: BTreeSet<String> = rows.iter().filter(|r| r["confirmed"] == json!(true)).filter_map(|r| r["kernel"].as_str().map(String::from)).collect();
-        let open: BTreeMap<String, String> = rows.iter().filter(|r| r["confirmed"] != json!(true))
-            .filter_map(|r| Some((r["kernel"].as_str()?.to_string(), r["reason"].as_str().unwrap_or("blocker").to_string()))).filter(|(k, _)| !confirmed.contains(k)).collect();
-        if open.is_empty() {
-            return;
-        }
-        let ks: Vec<String> = open.keys().cloned().collect();
-        for (k, (text, n)) in self.diagnose(round, &ks) {
-            if n > 0 {
-                let _ = crate::util::append_jsonl(&p, &json!({"kernel": k, "reason": open[&k], "confirmed": true, "evidence": crate::util::clip(&text, 600), "round": round}));
-            } else {
-                self.event(json!({"blocker_unconfirmed": k}));
-            }
-        }
-    }
-
     fn snapshot(&self, round: usize) {
         let _ = std::fs::copy(self.p(paths::SOL), self.p(&format!(".tfa/final/rounds/r{round}/sol.json")));
     }
@@ -932,10 +913,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 Include an L3 statistics buffer (`truth: l3/<name>` for every name in .tfa/baseline/truth/l3.safetensors, with a count buffer `<buffer>_n`) so L3 can be verified, and a `setup:` list plus `truth:`/`init:` for every persistent buffer so training starts from the reference's initial state (see contract.md, rule initial-state). \
                 Design it new for this hardware and the lower bounds in .tfa/sol.json; the contract shape is in skills/training-fast-anything/contract-shape.md (kernels follow the step's data on chip, not the reference's functions). \
                 Write SPEC.md's glossary, design and claims with steps. The flow runs `tfa native new`, `tfa sol` and the measurement.".to_string()
-                + &self.first_target().map(|(x, t, what)| format!(" \
-                Target: the first measured build is at least {x:.0}x {what}, a step of at most {t:.1} us, and later rounds only polish it, so the skeleton is chosen here with headroom. \
-                The design starts at the ideal bound: the first skeleton is the one that reaches it, the whole step in one kernel with its data in registers and shared memory (B1-B11), and every later choice improves that skeleton. Before writing the contract, estimate its step from the numbers in .tfa/sol.json: per kernel the larger of bytes over bandwidth, flops over peak, and span (B11) times the measured op latencies in `ideal.op_latency_ns`, plus barriers and launches; shorten the span until the estimate sits near the ideal bound and well under the target, and write the estimate per kernel with its arithmetic in SPEC.md. \
-                Design from the reference and this hardware: a design from another project is a source of ideas, never the starting skeleton.")).unwrap_or_default();
+                + DESIGN_START
+                + &self.first_target().map(|(x, t, what)| format!(" Target: the first measured build is at least {x:.0}x {what}, a step of at most {t:.1} us, and later rounds only polish it, so the skeleton is chosen here with headroom.")).unwrap_or_default();
             if !self.plan("plan", task)? {
                 self.save()?;
                 return Ok(Outcome::fail("planner: contract check never passed", "see .tfa/flow.json and tfa contract check"));
@@ -1121,9 +1100,6 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let gap_items = crate::gap::items(&gap);
             let best_round = best.as_ref().map(|b| b.0).unwrap_or(round);
             let measured = gap["kernels"].as_array().is_some_and(|a| a.iter().any(|r| r["measured_us_per_step"].is_number()));
-            if measured {
-                self.confirm_blockers(best_round);
-            }
             let decision = if measured { self.judge() } else { None };
             if best.is_some() {
                 let stopped = matches!(decision, Some(Decision::Stop { .. }));
@@ -1274,6 +1250,9 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         let la: NativeLintArgs = parse(&[]);
         if let Ok(o) = crate::native_lint::run(self.env, &la) {
             self.event(json!({"lint": o.verdict}));
+            if o.verdict == "fail" {
+                self.fail(&format!("native lint failed: {}", crate::util::clip(&o.text, 200)));
+            }
         }
         if self.stub.is_none() && verified_once {
             self.stage("train-eq")?;
@@ -1301,7 +1280,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
 }
 
 pub fn measured_context(project: &Path) -> String {
-    let res = crate::ptxas::load(project).unwrap_or_default();
+    let res = if crate::ptxas::stale(project) { Default::default() } else { crate::ptxas::load(project).unwrap_or_default() };
     let gap: J = load(&project.join(".tfa/gap.json")).unwrap_or(J::Null);
     let sol: J = load(&project.join(".tfa/sol.json")).unwrap_or(J::Null);
     let speed: J = load(&project.join(".tfa/baseline/speed.json")).unwrap_or(J::Null);
@@ -1315,18 +1294,22 @@ pub fn measured_context(project: &Path) -> String {
         s += &format!("- step {st:.1} us (end measurement, .tfa/gap.json){}; ideal bound {} us (.tfa/sol.json); global round-trip {} B/step\n",
             base.map(|b| format!(", {:.0}x the reference's {b:.0} us", b / st)).unwrap_or_default(), f(&gap["ideal_us"]), f(&gap["global_roundtrip_bytes_per_step"]));
     } else if let Some(m) = sol["ideal"]["min_step_s"].as_f64() {
-        s += &format!("- ideal bound {:.1} us (.tfa/sol.json); op latencies ns {}\n", m * 1e6, sol["ideal"]["op_latency_ns"]);
+        s += &format!("- ideal bound {:.1} us (.tfa/sol.json)\n", m * 1e6);
     }
-    let mut names: Vec<String> = res.keys().filter(|k| !k.starts_with("fta_")).cloned().collect();
-    for k in gap["kernels"].as_array().into_iter().flatten() {
-        if let Some(n) = k["kernel"].as_str().filter(|n| !names.iter().any(|x| x == n)) {
-            names.push(n.to_string());
-        }
+    let lp = &sol["latency"]["probe"];
+    if lp.is_object() {
+        s += &format!("- latencies (.tfa/sol.json latency.probe): f32 fma {} ns, f64 fma {} ns, ex2 {} ns, shfl {} ns, shared load {} ns, block barrier {} us, grid sync {} us, graph node {} us, {} SMs\n",
+            f(&lp["fma_f32_ns"]), f(&lp["fma_f64_ns"]), f(&lp["ex2_ns"]), f(&lp["shfl_ns"]), f(&lp["lds_ns"]), f(&lp["block_stage_us"]), f(&lp["grid_sync_us"]), f(&lp["graph_node_us"]), f(&lp["sms"]));
     }
+    let contract = crate::contract_types::Contract::load(&project.join(paths::CONTRACT)).ok();
+    let names: Vec<String> = match &contract {
+        Some(c) => c.kernels.iter().map(|k| k.name.clone()).collect(),
+        None => res.keys().filter(|k| !k.starts_with("fta_") && !k.starts_with("k_")).cloned().collect(),
+    };
     for n in names {
         let mut parts = vec![];
         if let Some(r) = res.get(&n) {
-            parts.push(format!("{} regs, smem {} B, spill {}/{} B, stack {} B (ptxas, .tfa/native/resources.json)", r.regs, r.smem_bytes, r.spill_store_bytes, r.spill_load_bytes, r.stack_bytes));
+            parts.push(format!("{} regs, static smem {} B, spill {}/{} B, stack {} B (ptxas, .tfa/native/resources.json)", r.regs, r.smem_bytes, r.spill_store_bytes, r.spill_load_bytes, r.stack_bytes));
         }
         if let Some(k) = gap["kernels"].as_array().and_then(|a| a.iter().find(|k| k["kernel"].as_str() == Some(n.as_str()))) {
             let st = &k["structure"];
@@ -1336,10 +1319,14 @@ pub fn measured_context(project: &Path) -> String {
                 parts.push(format!("phase {} {} us", ph["phase"].as_str().unwrap_or("-"), f(&ph["mean_us"])));
             }
         }
-        s += &format!("- {n}: {}\n", parts.join("; "));
+        if !parts.is_empty() {
+            s += &format!("- {n}: {}\n", parts.join("; "));
+        }
     }
     s
 }
+
+pub const DESIGN_START: &str = " The design starts at the ideal bound: the first skeleton is the one that reaches it, the whole step in one kernel with its data in registers and shared memory and every thread of the block busy in every phase (B1-B11), and every later choice improves that skeleton. Before writing the contract, estimate its step from the latencies under ## Measured (.tfa/sol.json latency.probe) and the bounds in .tfa/sol.json: per kernel the larger of bytes over bandwidth, flops over peak, and span (B11) times the measured op latencies, plus barriers and launches; shorten the span until the estimate sits near the ideal bound and well under the target, and write the estimate per kernel with its arithmetic in SPEC.md as a step that reads those files. Design from the reference and this hardware: a design from another project is a source of ideas, never the starting skeleton.";
 
 pub const FIRST_TARGET_X_CPU: f64 = 100.0;
 pub const FIRST_TARGET_X_TORCH: f64 = 10.0;

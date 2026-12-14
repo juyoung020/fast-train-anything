@@ -288,7 +288,6 @@ pub struct Policy {
         pub json_float_dtype: Option<String>,
         pub strict_zero_sign: bool,
         pub messages: bool,
-        pub allow_large_tolerance: bool,
 }
 
 pub const LARGE_TOL: f64 = 1e-3;
@@ -320,11 +319,12 @@ impl Policy {
     }
     pub fn validate(&self) -> Res {
         for (k, t) in &self.per_dtype {
-            if DType::parse(k).is_none() {
+            let Some(d) = DType::parse(k) else {
                 return Err(format!("unknown dtype in tolerance: {k}"));
-            }
-            if (t.atol > LARGE_TOL || t.rtol > LARGE_TOL) && !self.allow_large_tolerance {
-                return Err(format!("{k} tolerance {}/{} is above {LARGE_TOL}: needs --allow-large-tolerance (user decision)", t.atol, t.rtol));
+            };
+            let cap = default_tol(d).atol.max(LARGE_TOL);
+            if t.atol > cap || t.rtol > cap {
+                return Err(format!("{k} tolerance {}/{} is above {cap}: fix the reduction order instead", t.atol, t.rtol));
             }
         }
         Ok(())
@@ -590,7 +590,7 @@ fn kind(v: &J) -> &'static str {
 
 pub fn cause_hint(c: &str) -> &'static str {
     match c {
-        "small_float_drift" => "within 100x of tolerance: FMA contraction, reduction order, TF32/fast-math, or a different summation tree. Fix the order or ask the user for a wider tolerance — never widen it yourself",
+        "small_float_drift" => "within 100x of tolerance: FMA contraction, reduction order, TF32/fast-math, or a different summation tree. Fix the order (same reduction tree)",
         "large_error" => "real numeric bug (wrong formula, wrong index, uninitialised memory, missing term)",
         "nan_swallowed" => "expected NaN but got 0: a nan_to_num / clamp / `x != x` guard that the original does not have",
         "nan_mismatch" | "nan_introduced" => "NaN positions differ: division by zero, log(0), or uninitialised values",
@@ -673,13 +673,13 @@ mod tests {
         assert!(cmp(&e, &a, &p).is_empty());
     }
     #[test]
-    fn large_tolerance_needs_permission() {
+    fn large_tolerance_is_refused() {
         let mut p = Policy::default();
         p.per_dtype.insert("f32".into(), Tol { atol: 1e-2, rtol: 1e-2, ulp: 4 });
         assert!(p.validate().is_err());
-        p.allow_large_tolerance = true;
-        assert!(p.validate().is_ok());
-        assert!(!p.loosened().is_empty());
+        let mut h = Policy::default();
+        h.per_dtype.insert("bf16".into(), Tol { atol: 1e-2, rtol: 1e-2, ulp: 2 });
+        assert!(h.validate().is_ok());
     }
     #[test]
     fn errors() {

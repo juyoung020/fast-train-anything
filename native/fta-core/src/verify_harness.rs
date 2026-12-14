@@ -110,9 +110,12 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
 
         fn injected(&mut self, seed: u64, kernel: usize, calls: &[(String, u64)], scratch: &mut Vec<Arena>) -> Res<Vec<RngArg>> {
         let sites = self.r.slots.kernels()[kernel].rng;
-        let loop_n = self.r.slots.kernels()[kernel].loop_n.max(1) as u64;
+        let kd = &self.r.slots.kernels()[kernel];
+        let once = kd.rng_once;
+        let kernel_loop = kd.loop_n.max(1) as u64;
         let mut out = vec![];
         for site in sites {
+            let loop_n = if once.contains(site) { 1 } else { kernel_loop };
             let mut a = RngArg { seed, call: 0, injected: std::ptr::null(), injected_n: 0, site: crate::philox::site_id(site), _pad: 0 };
             if let Some((_, c)) = calls.iter().find(|(s, _)| s == site) {
                 a.call = *c;
@@ -240,7 +243,7 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
         for &k in self.r.slots.setup() {
             let kd = &self.r.slots.kernels()[k];
             for s in kd.rng {
-                *site_calls.entry(s.to_string()).or_default() += kd.loop_n.max(1) as u64;
+                *site_calls.entry(s.to_string()).or_default() += if kd.rng_once.contains(s) { 1 } else { kd.loop_n.max(1) as u64 };
             }
         }
         let order = self.r.slots.order().to_vec();
@@ -309,7 +312,7 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
                         self.r.launch(k, idx, &rng, self.r.s())?;
                         self.s().sync()?;
                         for s in kd.rng {
-                            *site_calls.entry(s.to_string()).or_default() += kd.loop_n.max(1) as u64;
+                            *site_calls.entry(s.to_string()).or_default() += if kd.rng_once.contains(s) { 1 } else { kd.loop_n.max(1) as u64 };
                         }
                     }
                     if !outs.is_empty() {

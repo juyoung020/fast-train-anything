@@ -212,9 +212,9 @@ tools:
   - tool: tfa_eval
     cli: tfa eval
     tier: cli_only
-    when_to_use: Use when the skill or tools changed and need measuring over reference projects; try tfa selftest first.
+    when_to_use: Use when tool usage across runs needs totalling per tool.
     upstream_trigger: "release"
-    desc: Skill evaluation - run the native flow on every project in evals/projects; report compares runs and rolls up .tfa/tool_usage.jsonl per tool.
+    desc: Tool usage - report rolls up .tfa/tool_usage.jsonl per tool.
   - tool: tfa_bootstrap
     cli: tfa bootstrap
     tier: flow

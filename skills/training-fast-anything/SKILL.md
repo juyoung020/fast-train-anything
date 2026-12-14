@@ -9,7 +9,7 @@ description: Make any training run (RL, simulation-based learning) dramatically 
 
 **Goal.** Take the user's training code as the reference and build a new native program — Rust host, CUDA C++ kernels, simulator included — that computes the same thing as fast as the hardware allows. This is a from-scratch design: the reference yields a computation spec and truth data; the new program is designed from the spec, at the spec's full problem size. No questions to the user.
 
-**Speed.** `tfa sol` gives two lower bounds on step time: the **design lower bound** (sum of the contract kernels' bounds) and the **ideal lower bound** (the whole step's work on this device). Aim below them: reaching a bound means the design or the work itself can change (fuse, move fewer bytes, drop a pass). There is no target multiplier; correctness is the only gate.
+**Speed.** The first measured build is at least 100x a CPU reference or 10x a PyTorch GPU reference; it starts at the **ideal lower bound** from `tfa sol` (the whole step's work on this device): the whole step in one kernel with its data on chip. Later rounds only polish it.
 
 ## Done
 - `native/status.json` shows every L1–L3 case `pass: true` (only `tfa verify` writes it), and
@@ -23,7 +23,7 @@ L4 (training-outcome equivalence) runs in the background and joins the report wh
 - First use bootstraps SPEC.md, spec/steps, glossary, lint (`tfa baseline`, `tfa go`, `tfa native new` or `tfa bootstrap`; idempotent, never overwrites).
 - `SPEC.md` is the one living spec, in English, for agents: glossary, blocking unknowns, design, claims, kernel slots, open change requests, latest measurements. It states only what is true now; superseded text is deleted, not marked old.
 - Every claim is `- [claim S-<n>] ... (spec/steps/NN_name.ext)`; each step is a small runnable program that reproduces it. `tfa spec check` runs the steps and fails on a claim without a step, a step without a claim, unused glossary terms, folded requests left in place, history words.
-- Spec first: the planner writes SPEC.md (glossary, design, claims) with the contract and folds or rejects every open change request in each plan and replan task; then the flow regenerates and verifies. Planned (SPEC.md CR-13): a separate spec-keeper agent (`agents/spec-keeper.md`) in the loop after every change request, verify failure and end measurement.
+- Spec first: the planner writes SPEC.md (glossary, design, claims) with the contract and folds every open change request in each plan and replan task, deleting its line; then the flow regenerates and verifies.
 - No comments in code FTA produces (generated, slots, repairs, glue): code plus steps is the documentation; `tfa native lint` rule `comment` and the stop hook enforce it.
 - Words: FTA terms in `GLOSSARY.md`, domain terms in SPEC.md `## Glossary`; use only those (`tfa glossary check`).
 

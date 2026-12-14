@@ -1,1 +1,1 @@
-// FILLED FAST
+#define FILLED_FAST 1

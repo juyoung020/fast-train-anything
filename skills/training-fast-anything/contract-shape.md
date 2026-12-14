@@ -47,7 +47,7 @@ Rules and checks: `contract.md`. The example at the end is a small 2D particle s
 | `launch` | `{kind: kernel\|library\|copy, over: [dim], block?, captured: true}` |
 | `rng` | RNG sites it draws from (`<calling fn>.<method>`) |
 | `parts` | fta-core parts it uses (`vocab.yaml` `parts`) |
-| `loop` | optional: a dim the kernel iterates inside one launch (`loop: t_len`), replacing a `repeat` around it. Iteration `it` of an RNG site uses `fta_rng_at(rng_<site>, FTA_<K>_LOOP, it)`, which gives that iteration's own recorded draws (counts differ per call, a call the reference never made falls back to Philox); calls per step count the loop; L1 injects calls `c .. c+loop-1` of each site in one launch, so a case lists the rows of every iteration it checks (`obs_buf[9]: observe/out/0@9`); L2 records every row of the kernel's output buffers per launch |
+| `loop` | optional: a dim the kernel iterates inside one launch (`loop: t_len`), replacing a `repeat` around it. Iteration `it` of an RNG site uses `fta_rng_at(rng_<site>, FTA_<K>_LOOP, it)`, which gives that iteration's own recorded draws (counts differ per call, a call the reference never made falls back to Philox); calls per step count the loop, except the sites listed under `rng_once`, which draw once per launch (a shuffle or a reset draw before the loop) and use `rng_<site>` with `FTA_<K>_ONCE_CALLS_PER_STEP`; L1 injects calls `c .. c+loop-1` of each site in one launch, so a case lists the rows of every iteration it checks (`obs_buf[9]: observe/out/0@9`); L2 records every row of the kernel's output buffers per launch |
 | `phases` | optional, fused kernels and megakernels: names of the phases inside the kernel in run order (C identifiers, unique, at most 16). `tfa native new` wraps each phase of the slot skeleton in `FTA_REGION_BEGIN/END`; the end measurement's timeline pass builds with `FTA_REGIONS` and reports time per phase (`gap.json` `kernels[].phases`); the judge names the slowest phase |
 | `flops`, `bytes` | work per launch, for `tfa sol` |
 | `bound` | `memory`, `compute` or `latency` |
@@ -63,7 +63,7 @@ Rules and checks: `contract.md`. The example at the end is a small 2D particle s
 ## Example: 2D particles in a box
 
 Reference: `n_env` boxes, each with `n_p` particles under gravity and random kicks, `substeps` Euler substeps per env step, wall bounces, a per-box energy statistic.
-Design: one persistent kernel per env step keeps each box's particles in shared memory through all substeps; one reduction writes the statistic.
+Design: the whole step is one kernel: a block per box keeps its particles in shared memory through all `t_len` env steps and their substeps (`loop: t_len`), and the energy statistic is reduced in the same kernel after a grid sync.
 
 ```yaml
 dims:
@@ -77,33 +77,31 @@ buffers:
   - {name: vel,    shape: [n_env, n_p, 2], dtype: f32, layout: soa, owner_module: sim, lifetime: persistent, truth: step_box/in/vel, units: "raw m/s"}
   - {name: tick,   shape: [n_env], dtype: i32, owner_module: sim, lifetime: persistent, init: 0, mutated_by: [advance]}
   - {name: energy, shape: [t_len, n_env], dtype: f32, owner_module: sim, readers: [datapath], lifetime: iteration, truth: box_energy/out/0, units: "raw J"}
-  - {name: energy_mean, shape: [1], dtype: f32, owner_module: datapath, lifetime: iteration, truth: l3/energy_mean, units: "raw J"}
-  - {name: energy_mean_n, shape: [1], dtype: i32, owner_module: datapath, lifetime: iteration, init: 0}
+  - {name: energy_mean, shape: [1], dtype: f32, owner_module: sim, lifetime: iteration, truth: l3/energy_mean, units: "raw J"}
+  - {name: energy_mean_n, shape: [1], dtype: i32, owner_module: sim, lifetime: iteration, init: 0}
 
 kernels:
   - {name: init_box, module: sim, slot: elementwise, writes: [pos, vel], launch: {over: [n_env, n_p]}, rng: [init_box.uniform], parts: [philox, injected_rng]}
-  - {name: advance, module: sim, slot: integrator, reads: [pos, vel, tick], writes: [pos, vel, tick, energy],
-     launch: {over: [n_env], block: 64}, rng: [step_box.normal], parts: [philox, injected_rng, reduce], bound: latency,
-     resources: {smem_bytes: 1024, regs_per_thread: 48, threads: 64}, phases: [load, substeps, energy],
-     doc: "design: block per box, particles in smem across substeps; predicted 9 µs/step"}
-  - {name: energy_stats, module: datapath, slot: reduction, reads: [energy], writes: [energy_mean, energy_mean_n], launch: {over: [n_env]}, parts: [reduce], bound: memory}
+  - {name: advance, module: sim, slot: integrator, reads: [pos, vel, tick], writes: [pos, vel, tick, energy, energy_mean, energy_mean_n],
+     launch: {over: [n_env], block: 64}, loop: t_len, rng: [step_box.normal], parts: [philox, injected_rng, reduce], bound: latency,
+     resources: {smem_bytes: 1024, regs_per_thread: 48, threads: 64}, phases: [load, substeps, energy, stats],
+     doc: "design: block per box, particles in smem across all env steps and substeps; grid sync, then the energy mean; span t_len x substeps x (integrate + bounce) + one reduction"}
 
 setup: [init_box]
 
 order:
-  - {repeat: t_len, name: t, body: [advance]}
-  - energy_stats
+  - advance
 
 l1_cases:
-  - {name: advance_t0, module: sim, run: [advance], rng_calls: {step_box.normal: 0},
-     inputs: {pos: step_box/in/pos@0, vel: step_box/in/vel@0}, expect: {pos: step_box/out/0@0, "energy[0]": box_energy/out/0@0}}
+  - {name: advance_step, module: sim, run: [advance], rng_calls: {step_box.normal: 0},
+     inputs: {pos: step_box/in/pos@0, vel: step_box/in/vel@0}, expect: {pos: step_box/out/0@31, "energy[0]": box_energy/out/0@0, "energy[31]": box_energy/out/0@31}}
 
 modules:
   sim:      {dir: sim,      owns_files: ["sim/**"],      slots: [init_box, advance]}
-  datapath: {dir: datapath, owns_files: ["datapath/**"], slots: [energy_stats]}
+  datapath: {dir: datapath, owns_files: ["datapath/**"]}
   runner:   {dir: runner,   owns_files: ["runner/**"]}
   verify:   {dir: verify,   owns_files: ["verify/**"]}
 
 unknowns:
-  - {name: step_share_sim, decides: "one persistent integrator kernel per env step", value: "0.93", measured_at: .tfa/baseline/prof/summary.json}
+  - {name: step_share_sim, decides: "the whole step as one kernel", value: "0.93", measured_at: .tfa/baseline/prof/summary.json}
 ```

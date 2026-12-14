@@ -363,7 +363,7 @@ fn p4_change_request_folded(c: &Ctx) -> Res<V> {
     let r = crate::glossary::run_request(&env, "split obs into obs_norm and obs_pack", "observe cannot reach its bound as one kernel", Some("sim"), Some("observe"))?;
     let id = r.data["id"].as_str().unwrap_or("CR-1").to_string();
     let md = std::fs::read_to_string(p.dir.join(crate::native_cli::paths::SPEC_DOC)).map_err(|e| e.to_string())?;
-    let folded = md.replace(&format!("{id} [open]"), &format!("{id} [rejected]"));
+    let folded = md.lines().filter(|l| !l.contains(&format!("{id} [open]"))).collect::<Vec<_>>().join("\n");
     w(&p.stub.join("planner/plan").join(crate::native_cli::paths::SPEC_DOC), &folded)?;
     let (o, flow) = c.go(&p, true, 0, 0)?;
     let ca: ContractCheckArgs = parse(&[]);
@@ -929,11 +929,11 @@ fn r1_run_report(c: &Ctx) -> Res<V> {
         "kernels_all": [{"name": "sim_step_kernel(float*)", "calls": 100, "total_us": 80000.0}]}))?;
     let (_, flow) = c.go(&p, true, 0, 1)?;
     let html = std::fs::read_to_string(p.dir.join(crate::report_html::REPORT_HTML)).unwrap_or_default();
-    let speed = html.contains("<table class=\"speed\">") && html.contains("<td>start</td><td>8000.0</td>");
+    let speed = html.contains("<table class=\"speed\">") && html.contains("<td>원본(CPU)</td><td>8000.0</td>");
     let kernel = html.contains("<tr class=\"krow\"><td>sim_step_kernel(float*)</td>");
     let flame = html.contains("id=\"flame\"") && html.contains("<div class=\"flame\"><svg");
     let judged = !events(&flow, "judge").is_empty();
-    let decision = html.split("<td class=\"decision\">").skip(1).any(|t| !t.starts_with("no judge decision"));
+    let decision = html.split("<td class=\"decision\">").skip(1).any(|t| !t.starts_with("판정 없음"));
     let external = html.contains("src=\"http") || html.contains("href=\"http") || html.contains("<link ") || html.contains("<script src");
     let msg = format!("report.html {} bytes: speed table {speed}, kernel diff row {kernel}, flame {flame}, judge decision {decision} (flow judged {judged}), external assets {external}", html.len());
     Ok(if speed && kernel && flame && decision && !external { V::Pass(msg) } else { V::Fail(msg) })

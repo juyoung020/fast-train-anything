@@ -71,6 +71,7 @@ pub struct KernelDesc {
     pub module: &'static str,
         pub stream: usize,
     pub rng: &'static [&'static str],
+    pub rng_once: &'static [&'static str],
     pub captured: bool,
     pub loop_n: usize,
 }

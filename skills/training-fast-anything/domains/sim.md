@@ -1,6 +1,6 @@
 # Simulators (physics, flight, robotics)
 
-Contract shape: `sim` owns the state buffers (SoA `[n_env, …]`), one kernel per fused stage (integrate + contact + reset is often one kernel); `obs` reads state. Slot menus list integrator and contact-handling choices.
+Contract shape: `sim` owns the state buffers (SoA `[n_env, …]`); integrate, contact, reset and observation run inside the step's one kernel with the state in registers and shared memory. Slot menus list integrator and contact-handling choices.
 
 Pitfalls:
 - fp64 in the reference: `spec.fp32_ok` says whether fp32 state stays within tolerance over the horizon; if false, keep fp64 state.

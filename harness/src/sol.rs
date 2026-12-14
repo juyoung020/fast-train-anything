@@ -514,6 +514,17 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
             pred += crate::calib::annotate(k, &ce.name, slot.as_deref());
         }
         let floor_us = id["min_step_s"].as_f64().unwrap_or(0.0) * 1e6;
+        if pred > 0.0 && pred < floor_us {
+            let f = floor_us / pred;
+            for k in v["kernels"].as_array_mut().into_iter().flatten() {
+                for key in ["min_time_us", "predicted_us"] {
+                    if let Some(x) = k[key].as_f64() {
+                        k[key] = json!(x * f);
+                    }
+                }
+                k["floored_by_ideal"] = json!(true);
+            }
+        }
         v["predicted_step_us"] = json!(pred.max(floor_us));
         v["predicted_floored_by_ideal"] = json!(pred < floor_us);
         let measured = crate::ptxas::load(&env.project);
@@ -540,7 +551,7 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
         "block_stage_us": ce.block_stage_us,
         "rule": "design: one graph node per contract launch; ideal: one launch + one cheapest on-chip sync per dependent stage"});
     v["ceilings"] = json!({"gpu": ce.name, "source": ce.source, "dram_gbs": ce.dram_gbs, "fp32_tflops": ce.fp32_tflops, "bf16_tflops": ce.bf16_tflops});
-    v["goal"] = json!("both bounds are targets to go below where the design allows; correctness (tfa verify) is the only gate");
+    v["goal"] = json!("the first measured build reaches at least 100x a CPU reference or 10x a PyTorch GPU reference, starting at the ideal bound; later rounds go below both bounds where the design allows");
     let out = env.path(&a.out);
     write_json(&out, &v)?;
     let mut text = format!("SOL on {} ({}: {:.0} GB/s, {:.1} TFLOPS fp32; latency {}: {:.2} us/launch, {:.2} us/stage)\n",

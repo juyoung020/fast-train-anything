@@ -428,7 +428,6 @@ mod tests {
                     &["card", "audit", "--prof", ".tfa/final/prof", "--out", ".tfa/audit.json"],
                     &["hook", "pre-tool-use"],
                     &["hook", "stop"],
-                    &["eval", "run", "--projects", "evals/projects", "--agents", "claude"],
                     &["eval", "report"],
                     &["baseline", "--entry", "python train.py", "--heldout-seeds", "2", "--lowp", "f32"],
                     &["verify", "--case", "sim_step_t0#3", "--heldout", "h", "--status", "native/status.json"],

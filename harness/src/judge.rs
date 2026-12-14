@@ -3,7 +3,6 @@ use crate::util::Outcome;
 use crate::util::Res;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as J};
-use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const DESIGN_GAP_X: f64 = 2.0;
@@ -25,7 +24,6 @@ pub const LOOP_LAUNCHES_MIN: f64 = 8.0;
 pub const DEFAULT_L1_BYTES: f64 = 128.0 * 1024.0;
 pub const CANDIDATES: &str = ".tfa/candidates.jsonl";
 pub const JUDGE_OUT: &str = ".tfa/judge.json";
-pub const BLOCKERS: &str = ".tfa/blockers.jsonl";
 
 #[derive(clap::Args, Debug, Clone)]
 #[command(about = "`tfa judge` — CR-4 decision from the end measurement (.tfa/gap.json, .tfa/sol.json, .tfa/candidates.jsonl); writes .tfa/judge.json and appends .tfa/candidates.jsonl")]
@@ -97,7 +95,6 @@ pub struct Kernel {
     pub l2_roundtrip_bound_us: Option<f64>,
     pub waves: Option<f64>,
     pub tail_pct: Option<f64>,
-    pub blocker: Option<String>,
     pub dram_ratio: Option<f64>,
     pub warp_exec_pct: Option<f64>,
     pub branch_eff_pct: Option<f64>,
@@ -192,7 +189,7 @@ pub fn decide(i: &Input) -> Decision {
     let measured: Vec<&Kernel> = i.kernels.iter().filter(|k| k.measured_us > 0.0).collect();
     let total: f64 = if step > 0.0 { step } else { measured.iter().map(|k| k.measured_us).sum() };
     let big: Vec<&Kernel> = measured.iter().copied().filter(|k| fx(k.measured_us, total) > SHARE_MIN).collect();
-    let mut looped: Vec<&Kernel> = big.iter().copied().filter(|k| k.blocker.is_none() && k.launches_per_step.is_some_and(|l| l >= LOOP_LAUNCHES_MIN) && k.waves.is_some_and(|w| w < 1.0) && fx(k.measured_us, k.bound_us) > DESIGN_GAP_X).collect();
+    let mut looped: Vec<&Kernel> = big.iter().copied().filter(|k| k.launches_per_step.is_some_and(|l| l >= LOOP_LAUNCHES_MIN) && k.waves.is_some_and(|w| w < 1.0) && fx(k.measured_us, k.bound_us) > DESIGN_GAP_X).collect();
     looped.sort_by(|a, b| gap(b).total_cmp(&gap(a)));
     if let Some(k) = looped.first() {
         return Decision::Replan {
@@ -201,7 +198,7 @@ pub fn decide(i: &Input) -> Decision {
             kernels: vec![k.name.clone()],
         };
     }
-    let mut slow: Vec<&Kernel> = measured.iter().copied().filter(|k| k.blocker.is_none() && (fx(k.measured_us, k.bound_us) > SLOWDOWN_X || big.contains(k) && (thrashes(k, i) || dram_excess(k) || divergent(k)))).collect();
+    let mut slow: Vec<&Kernel> = measured.iter().copied().filter(|k| fx(k.measured_us, k.bound_us) > SLOWDOWN_X || big.contains(k) && (thrashes(k, i) || dram_excess(k) || divergent(k))).collect();
     slow.sort_by(|a, b| gap(b).total_cmp(&gap(a)));
     if let Some(k) = slow.first() {
         let x = fx(k.measured_us, k.bound_us);
@@ -235,7 +232,7 @@ pub fn decide(i: &Input) -> Decision {
         }
     }
     if !i.history_step_us.is_empty() {
-        let mut stuck: Vec<&Kernel> = measured.iter().copied().filter(|k| fx(k.measured_us, k.bound_us) > KERNEL_STUCK_X && k.blocker.is_none()).collect();
+        let mut stuck: Vec<&Kernel> = measured.iter().copied().filter(|k| fx(k.measured_us, k.bound_us) > KERNEL_STUCK_X).collect();
         stuck.sort_by(|a, b| gap(b).total_cmp(&gap(a)));
         if let Some(k) = stuck.first() {
             return Decision::ReturnToPlanner { kernel: k.name.clone(), reason: format!("(c) {} measured {:.1} us is {:.1}x its design bound {:.1} us after a repair round (> {KERNEL_STUCK_X}x): pick another algorithm from the menu",
@@ -262,10 +259,10 @@ pub fn decide(i: &Input) -> Decision {
         return Decision::Diagnose { kernel: "step".into(), hypothesis: format!("(e) {:.0}% of the {step:.1} us step is GPU idle ({:.1} us) or in kernels outside the contract ({:.1} us), above {:.0}%: host syncs, copies, launch gaps or unnamed kernels",
             100.0 * lost / step, i.idle_us, i.unattributed_us, IDLE_MAX * 100.0) + &path_note(i) };
     }
-    if !big.is_empty() && big.iter().all(|k| roofline(k) || k.blocker.is_some()) {
-        return Decision::Stop { reason: format!("(f) every kernel above {:.0}% of the step is roofline-bound or has a logged blocker", SHARE_MIN * 100.0) };
+    if !big.is_empty() && big.iter().all(|k| roofline(k)) {
+        return Decision::Stop { reason: format!("(f) every kernel above {:.0}% of the step is roofline-bound", SHARE_MIN * 100.0) };
     }
-    let mut ranked: Vec<&Kernel> = measured.iter().copied().filter(|k| gap(k) > 0.0 && k.blocker.is_none()).collect();
+    let mut ranked: Vec<&Kernel> = measured.iter().copied().filter(|k| gap(k) > 0.0).collect();
     ranked.sort_by(|a, b| b.measured_us.total_cmp(&a.measured_us));
     let total_gap: f64 = ranked.iter().map(|k| gap(k)).sum();
     let mut picked = vec![];
@@ -294,7 +291,7 @@ fn per_kernel<'a>(v: &'a J, k: &str) -> &'a J {
     if o.is_object() { o } else { &v[k] }
 }
 
-pub fn input_from(gap: &J, sol: &J, resources: &J, blockers: &BTreeMap<String, String>, history: &[f64]) -> Input {
+pub fn input_from(gap: &J, sol: &J, resources: &J, history: &[f64]) -> Input {
     let l1 = resources["l1_bytes"].as_f64().or(sol["device"]["l1_bytes"].as_f64()).unwrap_or(DEFAULT_L1_BYTES);
     let mut kernels = vec![];
     for r in gap["kernels"].as_array().into_iter().flatten() {
@@ -314,7 +311,6 @@ pub fn input_from(gap: &J, sol: &J, resources: &J, blockers: &BTreeMap<String, S
             l2_roundtrip_bound_us: f("l2_roundtrip_bound_us"),
             waves: f("waves").or(r["waves"].as_f64()),
             tail_pct: f("tail_pct"),
-            blocker: blockers.get(&name).cloned(),
             dram_ratio: r["dram_ratio"].as_f64(),
             warp_exec_pct: r["warp_exec_pct"].as_f64(),
             branch_eff_pct: r["branch_eff_pct"].as_f64(),
@@ -362,12 +358,6 @@ pub fn contract_sha(project: &Path) -> String {
     std::fs::read(project.join(paths::CONTRACT)).map(|b| crate::util::sha256(&b)).unwrap_or_default()
 }
 
-pub fn blockers(project: &Path) -> BTreeMap<String, String> {
-    crate::util::read_jsonl(&project.join(BLOCKERS)).unwrap_or_default().into_iter()
-        .filter(|b| b["confirmed"].as_bool() == Some(true))
-        .filter_map(|b| Some((b["kernel"].as_str()?.to_string(), b["reason"].as_str().unwrap_or("blocker").to_string()))).collect()
-}
-
 pub fn evaluate(project: &Path, gap_path: &Path, model_fixed: bool, append: bool) -> Res<(Decision, J)> {
     let gap = rd(gap_path);
     if gap["kernels"].as_array().is_none() {
@@ -384,7 +374,7 @@ pub fn evaluate(project: &Path, gap_path: &Path, model_fixed: bool, append: bool
     let seen = round.is_some() && hist.iter().any(|h| h["round"].as_u64() == round);
     let prior: Vec<&J> = hist.iter().filter(|h| round.is_none() || h["round"].as_u64() != round).collect();
     let steps: Vec<f64> = prior.iter().filter_map(|h| h["measured_us"].as_f64()).collect();
-    let mut input = input_from(&gap, &sol, &resources, &blockers(project), &steps);
+    let mut input = input_from(&gap, &sol, &resources, &steps);
     input.model_fixed = model_fixed;
     let d = decide(&input);
     let parent = prior.last().and_then(|h| h["id"].as_u64());
@@ -493,12 +483,12 @@ mod tests {
     }
 
     #[test]
-    fn rule_f_stops_when_big_kernels_roofline_or_blocked() {
+    fn rule_f_stops_when_big_kernels_roofline() {
         let mut i = base(vec![k("a", 30.0, 15.0), k("b", 20.0, 15.0), k("c", 1.0, 0.5)]);
         i.kernels[0].class = "roofline".into();
-        i.kernels[1].blocker = Some("needs a new algorithm".into());
+        i.kernels[1].class = "roofline".into();
         assert!(matches!(decide(&i), Decision::Stop { .. }));
-        i.kernels[1].blocker = None;
+        i.kernels[1].class = "serial-latency".into();
         assert!(matches!(decide(&i), Decision::Repair { .. }));
     }
 
@@ -520,7 +510,7 @@ mod tests {
         let (_, out2) = evaluate(&d, &d.join(".tfa/gap.json"), false, true).unwrap();
         assert_eq!(out2["candidate"]["parent"], 0);
         assert!(d.join(JUDGE_OUT).exists());
-        let i = input_from(&gap, &rd(&d.join(".tfa/sol.json")), &rd(&d.join(".tfa/native/resources.json")), &BTreeMap::new(), &[]);
+        let i = input_from(&gap, &rd(&d.join(".tfa/sol.json")), &rd(&d.join(".tfa/native/resources.json")), &[]);
         assert_eq!(i.kernels[1].local_ws_bytes, Some(512.0));
         assert_eq!(i.kernels[1].waves, Some(0.2));
         assert_eq!(i.l1_bytes, 1024.0);
@@ -555,7 +545,7 @@ mod tests {
     fn input_prefers_current_sol_over_frozen_gap() {
         let gap = json!({"step_us": 1230.9, "design_us": 135.5, "ideal_us": 20.0, "kernels": [{"kernel": "a", "measured_us_per_step": 50.0, "bound_us": 30.0}]});
         let sol = json!({"design_min_step_s": 44.4e-6, "ideal": {"min_step_s": 20.0e-6}, "kernels": [{"kernel": "a", "min_time_us": 12.0}]});
-        let i = input_from(&gap, &sol, &J::Null, &BTreeMap::new(), &[]);
+        let i = input_from(&gap, &sol, &J::Null, &[]);
         assert!((i.design_us - 44.4).abs() < 1e-9);
         assert_eq!(i.kernels[0].bound_us, 12.0);
     }
@@ -602,13 +592,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    #[test]
-    fn unconfirmed_blockers_do_not_count() {
-        let d = project("block");
-        crate::util::append_jsonl(&d.join(BLOCKERS), &json!({"kernel": "a", "reason": "agent says so"})).unwrap();
-        assert!(blockers(&d).is_empty());
-        crate::util::append_jsonl(&d.join(BLOCKERS), &json!({"kernel": "a", "reason": "spills", "confirmed": true})).unwrap();
-        assert_eq!(blockers(&d).len(), 1);
-        let _ = std::fs::remove_dir_all(&d);
-    }
 }

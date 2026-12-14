@@ -15,7 +15,7 @@ fn prompt_carries_the_latest_measurements() {
     let s = tfa::agent_native::measured_context(&d);
     assert!(s.contains("## Measured") && s.contains("never recompute"), "{s}");
     assert!(s.contains("step 431.3 us") && s.contains("95x the reference"), "{s}");
-    assert!(s.contains("- rollout: 96 regs, smem 33872 B, spill 0/0 B, stack 40 B"), "{s}");
+    assert!(s.contains("- rollout: 96 regs, static smem 33872 B, spill 0/0 B, stack 40 B"), "{s}");
     assert!(s.contains("150 us/step") && s.contains("grid 1x544") && s.contains("phase physics 12.50 us"), "{s}");
     assert!(!s.contains("fta_region_cal_kernel"), "{s}");
     let _ = std::fs::remove_dir_all(&d);

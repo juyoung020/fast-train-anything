@@ -185,6 +185,8 @@ pub struct Kernel {
     pub launch: Launch,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rng: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rng_once: Vec<String>,
             #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

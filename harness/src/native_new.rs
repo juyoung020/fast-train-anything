@@ -131,19 +131,14 @@ pub fn design_menu(root: &Path, spec: Option<&crate::spec_types::Spec>, why: &st
     let algo = spec.map(|s| s.algo_guess.clone()).unwrap_or_default();
     let fns = spec.map(|s| s.step_fns.iter().map(|f| f.name.clone()).collect::<Vec<_>>().join(", ")).unwrap_or_default();
     let size = spec.map(|s| s.problem_size.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", ")).unwrap_or_default();
-    let mut qs = vec![
-        format!("{algo} training on one GPU: step functions {fns}; problem size {size}"),
-        format!("fuse the whole {algo} rollout into one persistent kernel launch, state and weights resident in shared memory"),
-        format!("small {algo} problem that does not fill the GPU: batch envs per block, fewer launches"),
-        format!("{algo} update: fused gradient, reduction and optimizer kernels"),
-    ];
+    let mut qs = vec![format!("{algo} training on one GPU: step functions {fns}; problem size {size}")];
     if !why.trim().is_empty() {
         qs.push(crate::util::clip(why, 400));
     }
     let mut best: BTreeMap<String, (f32, String)> = BTreeMap::new();
     for q in &qs {
         let Some(qv) = s.embed_query(q) else { continue };
-        for (id, sc, d) in s.closest_techniques(&qv, DESIGN_CAP / 2) {
+        for (id, sc, d) in s.closest_techniques(&qv, DESIGN_CAP) {
             let e = best.entry(id).or_insert((f32::MIN, String::new()));
             if sc > e.0 {
                 *e = (sc, crate::util::clip(&d.replace('\n', " "), 220));

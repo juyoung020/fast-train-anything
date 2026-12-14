@@ -330,6 +330,9 @@ pub fn cuh(c: &Contract, placed: &[Placed], arena: u64) -> Res<String> {
         writeln!(s, "constexpr long long FTA_{}_OVER = {};  // launch over [{}]", upper(&k.name), over(c, k)?, k.launch.over.iter().map(dim_str).collect::<Vec<_>>().join(", ")).unwrap();
         let (cps, inrep) = calls_per_step(c, &k.name)?;
         writeln!(s, "constexpr unsigned long long FTA_{}_CALLS_PER_STEP = {cps}ull;\nconstexpr bool FTA_{}_RNG_IN_REPEAT = {inrep};\nconstexpr long long FTA_{}_LOOP = {};", upper(&k.name), upper(&k.name), upper(&k.name), loop_n(c, k)?).unwrap();
+        if !k.rng_once.is_empty() {
+            writeln!(s, "constexpr unsigned long long FTA_{}_ONCE_CALLS_PER_STEP = {}ull;", upper(&k.name), cps / loop_n(c, k)?).unwrap();
+        }
         writeln!(s, "FTA_EXPORT int fta_launch_{}(const {}Args* a, cudaStream_t stream);\n", ident(&k.name), camel(&k.name)).unwrap();
     }
     Ok(s)
@@ -515,6 +518,7 @@ pub struct KernelInfo {
     pub stream: usize,
     pub over: usize,
     pub rng: &'static [&'static str],
+    pub rng_once: &'static [&'static str],
     pub captured: bool,
     pub kind: &'static str,
     pub loop_n: usize,
@@ -537,13 +541,14 @@ pub struct KernelInfo {
         };
         writeln!(
             s,
-            "    KernelInfo {{ name: \"{}\", module: \"{}\", slot: \"{}\", stream: {}, over: {}, rng: &{:?}, captured: {}, kind: \"{kind}\", loop_n: {} }},",
+            "    KernelInfo {{ name: \"{}\", module: \"{}\", slot: \"{}\", stream: {}, over: {}, rng: &{:?}, rng_once: &{:?}, captured: {}, kind: \"{kind}\", loop_n: {} }},",
             k.name,
             k.module,
             k.slot,
             streams.iter().position(|x| x == &k.stream).unwrap(),
             over(c, k)?,
             k.rng,
+            k.rng_once,
             k.launch.captured,
             loop_n(c, k)?
         )
@@ -703,7 +708,10 @@ pub fn slot_file(c: &Contract, k: &Kernel, placed: &[Placed], ctx: &Ctx) -> Res<
     }
     if !k.rng.is_empty() {
         if k.loop_dim.is_some() {
-            h.push(format!("RNG sites: {}. Iteration `it`: FtaRng ri = fta_rng_at(rng_<site>, FTA_{u}_LOOP, it), then read ri.injected[0..ri.injected_n) when ri.injected is set and the draw index is below ri.injected_n, and Philox otherwise (each iteration has its own count; never index rng_<site>.injected directly); call number fta_rng_call(ri, ctl, idx * FTA_{u}_LOOP + it, FTA_{u}_CALLS_PER_STEP, true)", k.rng.join(", "), u = upper(&k.name)));
+            h.push(format!("RNG sites: {}. Iteration `it`: FtaRng ri = fta_rng_at(rng_<site>, FTA_{u}_LOOP, it), then read ri.injected[0..ri.injected_n) when ri.injected is set and the draw index is below ri.injected_n, and Philox otherwise (each iteration has its own count; never index rng_<site>.injected directly); call number fta_rng_call(ri, ctl, idx * FTA_{u}_LOOP + it, FTA_{u}_CALLS_PER_STEP, true)", k.rng.iter().filter(|s| !k.rng_once.contains(s)).cloned().collect::<Vec<_>>().join(", "), u = upper(&k.name)));
+            if !k.rng_once.is_empty() {
+                h.push(format!("RNG sites drawn once per launch (rng_once): {}. Use rng_<site> directly, outside the loop; call number fta_rng_call(rng_<site>, ctl, idx, FTA_{u}_ONCE_CALLS_PER_STEP, FTA_{u}_RNG_IN_REPEAT)", k.rng_once.join(", "), u = upper(&k.name)));
+            }
         } else {
             h.push(format!("RNG sites: {}. Call number: fta_rng_call(rng_<site>, ctl, idx, FTA_{u}_CALLS_PER_STEP, FTA_{u}_RNG_IN_REPEAT)", k.rng.join(", "), u = upper(&k.name)));
         }
