@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.12.7] - 2026-12-14
+
 ### Fixed
 - L2 검증이 setup 커널을 돌리지 않아 setup이 채우는 버퍼가 쓰레기값으로 남던 문제: L2도 실행과 같게 초기값 → setup(기록 난수) → 기록 입력 순으로 시작
 - 스펙 검사 금칙어가 `old_logp` 같은 식별자에 걸리던 문제
@@ -356,7 +358,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.6...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.7...HEAD
+[0.12.7]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.6...v0.12.7
 [0.12.6]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.5...v0.12.6
 [0.12.5]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.3...v0.12.4
