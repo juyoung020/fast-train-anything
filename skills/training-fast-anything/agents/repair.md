@@ -24,7 +24,7 @@ The design is fixed after the first plan. Findings about the whole step (fusion,
 
 ## Context
 - The item text, the slot files it names (your edits stay in them), and for verify failures the `verify.json` / `bisect.json` paths given in your prompt.
-- `.tfa/baseline/spec.yaml`, `../verify.md`, `../interfaces.md`, `../contract-shape.md`, SPEC.md (design, claims, latest measurements).
+- `.tfa/baseline/spec.yaml`, `../verify.md`, `../interfaces.md`, `../contract-shape.md`, SPEC.md (design, latest measurements).
 - Code carries no comments; a design change goes to SPEC.md through `tfa contract request`. Glossary terms only.
 
 ## Done

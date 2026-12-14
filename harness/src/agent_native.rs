@@ -350,12 +350,7 @@ impl<'a> Flow<'a> {
     fn spec_context(&mut self) -> String {
         let crs = crate::contract_check::open_requests(&self.env.project);
         let list = if crs.is_empty() { "none".to_string() } else { crs.iter().map(|(id, t)| format!("- {id}: {}", crate::util::clip(t, 300))).collect::<Vec<_>>().join("\n") };
-        let spec = match crate::spec_check::run(self.env, None) {
-            Ok(o) => format!("{}\n{}", o.verdict, crate::util::clip(o.text.trim(), 1500)),
-            Err(e) => format!("error: {e}"),
-        };
-        format!("\n\nOpen change requests in SPEC.md ({}): fold each into the contract and SPEC.md, then delete its line.\n{list}\n\
-            `tfa spec check` now: {spec}\nKeep SPEC.md current (glossary, claims with steps, design) so `tfa spec check` passes.", self.abs(paths::SPEC_DOC).display())
+        format!("\n\nOpen change requests in SPEC.md ({}): fold each into the contract and SPEC.md, then delete its line.\n{list}", self.abs(paths::SPEC_DOC).display())
     }
 
     fn design_context(&mut self, why: &str) -> String {
@@ -909,7 +904,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let task = "Write native/contract.yaml for a new, fast native program computing what .tfa/baseline/spec.yaml records. \
                 Include an L3 statistics buffer (`truth: l3/<name>` for every name in .tfa/baseline/truth/l3.safetensors, with a count buffer `<buffer>_n`) so L3 can be verified, and a `setup:` list plus `truth:`/`init:` for every persistent buffer so training starts from the reference's initial state (see contract.md, rule initial-state). \
                 Design it new for this hardware and the lower bounds in .tfa/sol.json; the contract shape is in skills/training-fast-anything/contract-shape.md (kernels follow the step's data on chip, not the reference's functions). \
-                Write SPEC.md's glossary, design and claims with steps. The flow runs `tfa native new`, `tfa sol` and the measurement.".to_string()
+                Write SPEC.md's glossary and design (what each kernel computes and why it is built this way). The flow runs `tfa native new`, `tfa sol` and the measurement.".to_string()
                 + DESIGN_START
                 + &self.first_target().map(|(x, t, what)| format!(" Target: the first measured build is at least {x:.0}x {what}, a step of at most {t:.1} us, and later rounds only polish it, so the skeleton is chosen here with headroom.")).unwrap_or_default()
                 + &self.domain_note();

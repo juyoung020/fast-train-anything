@@ -344,7 +344,7 @@ pub fn replace_section(md: &str, name: &str, body: &str) -> String {
     v.join("\n") + "\n"
 }
 
-pub const SPEC_SKELETON: &str = "# SPEC\n\nThe one living spec of this project, for agents. Code carries no comments: every reason lives here, and every\nnormative claim is a bullet `- [claim S-<n>] ... (spec/steps/NN_name.py)` that names the step reproducing it.\nState only what is true now: replace or delete text that stopped being true (git keeps history).\n`tfa spec check` runs every step. A change to behaviour or design updates this file and its steps first; the\ncontract (native/contract.yaml) and the code are then regenerated to match.\n\n## Glossary\n\n## Blocking unknowns\n\n## Design\n\n- [claim S-001] the contract passes `tfa contract check` (spec/steps/00_contract_check.py)\n\n## Kernel slots\n\n## Change requests\n\n## Measurements\n";
+pub const SPEC_SKELETON: &str = "# SPEC\n\nThe design record of this project: what the native program computes and why it is built this way. Code carries no comments: every reason lives here.\nState only what is true now: replace or delete text that stopped being true (git keeps history).\n\n## Glossary\n\n## Blocking unknowns\n\n## Design\n\n## Kernel slots\n\n## Change requests\n\n## Measurements\n";
 
 pub fn project_problems(project: &Path, root: Option<&Path>) -> Vec<Problem> {
     let fta = root.map(fta_glossary).unwrap_or_default();

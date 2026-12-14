@@ -348,7 +348,7 @@ fn stop_check(input: &Value, role: &str) -> Option<String> {
     let hits = crate::comments::scan_dir(&cwd);
     if !hits.is_empty() {
         let first: Vec<String> = hits.iter().take(3).map(|(f, l, t)| format!("{}:{l}: {t}", f.strip_prefix(&cwd).unwrap_or(f).display())).collect();
-        return Some(format!("COMMENTS: {} comment(s) in code; remove them and put the reason in SPEC.md (with a step if it is a claim)\n{}", hits.len(), first.join("\n")));
+        return Some(format!("COMMENTS: {} comment(s) in code; remove them and put the reason in SPEC.md ## Design\n{}", hits.len(), first.join("\n")));
     }
     if role != "repair" {
         return None;

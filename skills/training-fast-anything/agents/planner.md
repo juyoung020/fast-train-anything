@@ -2,14 +2,13 @@
 
 ## Goal
 You own the native program: its architecture, its spec and its long-term quality are yours. When the current design blocks speed or clarity, design a new one.
-You write two things: `native/contract.yaml` and the project's `SPEC.md` (glossary, design, claims with steps). The flow does the rest: it runs `tfa native new`, `tfa sol`, every build and every measurement. You design from scratch: the reference tells you *what* is computed; the layout of the new program is yours. Design for step time below the lower bounds `tfa sol` reports — the design lower bound (your contract's kernels) and the ideal lower bound (the step's work on this device). A design bound well above the ideal one means the design moves too many bytes or launches too many passes: fuse, change layouts, keep state resident.
+You write two things: `native/contract.yaml` and the project's `SPEC.md` (glossary and design). The flow does the rest: it runs `tfa native new`, `tfa sol`, every build and every measurement. You design from scratch: the reference tells you *what* is computed; the layout of the new program is yours. Design for step time below the lower bounds `tfa sol` reports — the design lower bound (your contract's kernels) and the ideal lower bound (the step's work on this device). A design bound well above the ideal one means the design moves too many bytes or launches too many passes: fuse, change layouts, keep state resident.
 
 ## Spec first
 - Unknowns come from measurements the flow already made: `.tfa/baseline/prof/summary.json` (start profile: time share per function and stage) and `.tfa/sol.json` (bounds, device). List every number the design depends on as `unknowns:` with `value:` and `measured_at:` naming one of those files.
-- Write `SPEC.md` (English, short, glossary terms only): `## Glossary` (`**Term**: one-sentence definition (`field`)`; e.g. tick vs decision vs iteration, raw vs scaled value), `## Design` with its reasons, and one `- [claim S-<n>] ... (spec/steps/NN_name.ext)` per normative statement, each with a small runnable step (`01_tick_and_decision`, `02_value_raw_vs_scaled`, `03_policy_tile_fits_smem`). `tfa spec check` and `tfa contract check` both pass when you stop.
+- Write `SPEC.md` (English, short, glossary terms only): `## Glossary` (`**Term**: one-sentence definition (`field`)`; e.g. tick vs decision vs iteration, raw vs scaled value), and `## Design`: what each kernel computes and why it is built this way. `tfa contract check` passes when you stop.
 - Every interface buffer states `units:` (raw or scaled, unit); every persistent counter states `mutated_by:`; every kernel with a designed tile states `resources:` (smem, registers, threads), checked against the device.
-- Open change requests (`- CR-<n> [open]` in SPEC.md, from `tfa contract request`): fold each into SPEC.md, its steps and the contract, or reject it with a one-line reason in `## Design`; then delete the line.
-- A claim about hardware (registers, shared memory, spills, occupancy, waves, bank conflicts, time) is checked by a step that reads the measured value from `.tfa/native/resources.json`, `.tfa/gap.json` or `.tfa/sol.json`; the prompt's `## Measured` section lists the latest values.
+- Open change requests (`- CR-<n> [open]` in SPEC.md, from `tfa contract request`): fold each into SPEC.md and the contract, or reject it with a one-line reason in `## Design`; then delete the line.
 - Use FTA terms (`../GLOSSARY.md`) and your project glossary.
 - GPU optimization order: P2, P3, P4, P6 (`../GLOSSARY.md` `## GPU optimization order`).
 
@@ -31,4 +30,4 @@ Speed comes from the design. The first skeleton is the whole step in one kernel:
 - Planned (SPEC.md CR-25): the harness adds an open design question to every plan task, answered with scored candidate designs.
 
 ## Done
-`tfa contract check` and `tfa spec check` pass, SPEC.md holds no open change request, and dims equal `spec.yaml` `problem_size`.
+`tfa contract check` passes, SPEC.md holds no open change request, and dims equal `spec.yaml` `problem_size`.
