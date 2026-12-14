@@ -175,36 +175,40 @@ pub fn region_table(s: &Session) -> Vec<RegionRow> {
     let mut ks: Vec<(u64, u64, &str)> = s.gpu.iter().filter_map(|e| match &e.kind { GpuEventKind::Kernel { name, .. } => Some((e.start_ns, e.end_ns, name.as_str())), _ => None }).collect();
     ks.sort_unstable();
     let slack = s.clock.gpu_uncert_ns.unwrap_or(0.0) as u64 + 1_000;
-    let containing = |r: &RegionEvent| -> Vec<(&str, u64)> {
+    let containing = |r: &RegionEvent| -> Vec<(&str, u64, u64)> {
         let i = ks.partition_point(|k| k.0 <= r.start_ns + slack);
-        ks[..i].iter().rev().take(256).filter(|k| r.start_ns + slack >= k.0 && r.end_ns <= k.1 + slack).map(|k| (k.2, k.1 - k.0)).collect()
+        ks[..i].iter().rev().take(256).filter(|k| r.start_ns + slack >= k.0 && r.end_ns <= k.1 + slack).map(|k| (k.2, k.1 - k.0, k.0)).collect()
     };
-    let mut hits: BTreeMap<&str, Vec<(&RegionEvent, Vec<(&str, u64)>)>> = BTreeMap::new();
+    let mut hits: BTreeMap<&str, Vec<(&RegionEvent, Vec<(&str, u64, u64)>)>> = BTreeMap::new();
     for r in &s.regions { hits.entry(r.region.as_str()).or_default().push((r, containing(r))); }
-    let mut by: BTreeMap<(String, String), Vec<(&RegionEvent, bool, u64)>> = BTreeMap::new();
+    let mut by: BTreeMap<(String, String), Vec<(&RegionEvent, bool, u64, u64)>> = BTreeMap::new();
     for (region, v) in hits {
         let mut votes: HashMap<&str, usize> = HashMap::new();
         for (_, c) in &v { let mut seen: Vec<&str> = c.iter().map(|x| x.0).collect(); seen.sort_unstable(); seen.dedup(); for n in seen { *votes.entry(n).or_default() += 1; } }
         let owner = votes.into_iter().max_by_key(|(n, c)| (*c, std::cmp::Reverse(*n))).map(|x| x.0);
         for (r, c) in v {
             let m = owner.and_then(|o| c.iter().find(|x| x.0 == o));
-            let (name, inside, kd) = match m { Some(k) => (k.0.to_string(), true, k.1), None => (owner.unwrap_or("?").to_string(), false, 0) };
-            by.entry((name, region.to_string())).or_default().push((r, inside, kd));
+            let (name, inside, kd, ks) = match m { Some(k) => (k.0.to_string(), true, k.1, k.2), None => (owner.unwrap_or("?").to_string(), false, 0, 0) };
+            by.entry((name, region.to_string())).or_default().push((r, inside, kd, ks));
         }
     }
-    by.into_iter().map(|((kernel, region), v)| {
+    let mut rows: Vec<RegionRow> = by.into_iter().map(|((kernel, region), v)| {
         let mut d: Vec<u64> = v.iter().map(|x| x.0.end_ns.saturating_sub(x.0.start_ns)).collect();
         d.sort_unstable();
         let mean = d.iter().sum::<u64>() as f64 / d.len() as f64;
-        let kd: Vec<u64> = v.iter().filter(|x| x.1).map(|x| x.2).collect();
-        let kmean = kd.iter().sum::<u64>() as f64 / kd.len().max(1) as f64;
+        let inside_ns: u64 = v.iter().filter(|x| x.1).map(|x| x.0.end_ns.saturating_sub(x.0.start_ns)).sum();
+        let mut runs: HashMap<(u64, u32), u64> = HashMap::new();
+        for x in v.iter().filter(|x| x.1) { runs.insert((x.3, x.0.block), x.2); }
+        let run_ns: u64 = runs.values().sum();
         let mut sm: HashMap<u32, u64> = HashMap::new();
         for x in &v { *sm.entry(x.0.sm).or_default() += x.0.end_ns.saturating_sub(x.0.start_ns); }
         let (lo, hi) = (sm.values().min().copied().unwrap_or(0), sm.values().max().copied().unwrap_or(0));
         RegionRow { kernel, region, count: v.len() as u64, mean_us: mean / 1e3, p50_us: d[d.len() / 2] as f64 / 1e3, p99_us: d[(d.len() * 99 / 100).min(d.len() - 1)] as f64 / 1e3,
-            pct_of_kernel: if kmean > 0.0 { 100.0 * mean / kmean } else { 0.0 }, sm_imbalance: if lo > 0 { hi as f64 / lo as f64 } else { 0.0 },
+            pct_of_kernel: if run_ns > 0 { 100.0 * inside_ns as f64 / run_ns as f64 } else { 0.0 }, sm_imbalance: if lo > 0 { hi as f64 / lo as f64 } else { 0.0 },
             inside_kernel_pct: 100.0 * v.iter().filter(|x| x.1).count() as f64 / v.len() as f64 }
-    }).collect()
+    }).collect();
+    rows.sort_by(|a, b| b.pct_of_kernel.total_cmp(&a.pct_of_kernel));
+    rows
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

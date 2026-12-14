@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.12.8] - 2026-12-14
+
+### Fixed
+- 커널 안 단계별 시간이 이름순 앞 4개만 넘어가 가장 큰 단계(롤아웃·AdamW)가 빠지던 문제: 전부 넘기고 큰 순서로 정렬
+- 단계 비율이 한 실행 안 반복 횟수를 빼고 계산되던 문제: 실행당 합으로
+
 ## [0.12.7] - 2026-12-14
 
 ### Fixed
@@ -358,7 +364,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.7...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.8...HEAD
+[0.12.8]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.7...v0.12.8
 [0.12.7]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.6...v0.12.7
 [0.12.6]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.5...v0.12.6
 [0.12.5]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.4...v0.12.5

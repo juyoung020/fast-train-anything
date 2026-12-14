@@ -147,7 +147,7 @@ pub fn summary(b: &Bundle) -> Value {
         "change_points": a.steps.change_points.iter().take(8).collect::<Vec<_>>(), "rank": b.session.meta.rank,
         "clock": clock,
         "ops": a.ops.iter().take(gaps + 1).map(|o| json!({"name": clip(&o.name, 60), "calls": o.calls, "gpu_us": o.gpu_us, "host_us": o.host_us, "top_kernel": clip(&o.top_kernel, 60), "shapes": clip(&o.shapes, 80), "at": clip(&o.at, 80)})).collect::<Vec<_>>(),
-        "regions": a.regions.iter().take(gaps + 1).map(|r| json!({"kernel": clip(&r.kernel, 50), "region": r.region, "mean_us": r.mean_us, "pct_of_kernel": r.pct_of_kernel, "inside_kernel_pct": r.inside_kernel_pct})).collect::<Vec<_>>(),
+        "regions": a.regions.iter().map(|r| json!({"kernel": clip(&r.kernel, 50), "region": r.region, "mean_us": r.mean_us, "pct_of_kernel": r.pct_of_kernel, "inside_kernel_pct": r.inside_kernel_pct})).collect::<Vec<_>>(),
         "zones": a.zones.iter().take(gaps + 1).map(|z| json!({"name": clip(&z.name, 60), "calls": z.calls, "total_us": z.total_us, "self_us": z.self_us})).collect::<Vec<_>>(),
         "roofline": a.roofline.iter().take(gaps).map(|r| json!({"kernel": clip(&r.kernel, 80), "bound": r.bound, "headroom_x": r.headroom_x, "achieved_tflops": r.achieved_tflops, "fp32_pct": r.fp32_pct, "tensor_pct": r.tensor_pct,
             "levels": r.levels.iter().map(|l| json!([l.level, l.pct])).collect::<Vec<_>>(), "ceilings": r.ceilings})).collect::<Vec<_>>(),
