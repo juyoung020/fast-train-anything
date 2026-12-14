@@ -191,22 +191,20 @@ pub fn region_table(s: &Session) -> Vec<RegionRow> {
             by.entry((owner.unwrap_or("?").to_string(), region.to_string())).or_default().push((r, inside));
         }
     }
-    let mut per_launch: HashMap<String, HashMap<u64, usize>> = HashMap::new();
-    for ((kernel, _), v) in &by {
-        let blocks = v.iter().map(|x| x.0.block).collect::<std::collections::HashSet<_>>().len().max(1);
-        *per_launch.entry(kernel.clone()).or_default().entry(v.len() as u64 / blocks as u64).or_default() += 1;
-    }
-    let launches: HashMap<String, u64> = per_launch.into_iter().map(|(k, m)| (k, m.into_iter().max_by_key(|(n, c)| (*c, *n)).map(|x| x.0).unwrap_or(0))).collect();
     let mut rows: Vec<RegionRow> = by.into_iter().map(|((kernel, region), v)| {
         let mut d: Vec<u64> = v.iter().map(|x| x.0.end_ns.saturating_sub(x.0.start_ns)).collect();
         d.sort_unstable();
         let mean = d.iter().sum::<u64>() as f64 / d.len() as f64;
-        let total_ns: u64 = d.iter().sum();
         let (t0, t1) = (v.iter().map(|x| x.0.start_ns).min().unwrap_or(0), v.iter().map(|x| x.0.end_ns).max().unwrap_or(0));
         let kd: Vec<u64> = ks.iter().filter(|k| k.2 == kernel && k.1 + slack >= t0 && k.0 <= t1 + slack).map(|k| k.1 - k.0).collect();
         let kmean = kd.iter().sum::<u64>() / kd.len().max(1) as u64;
-        let blocks = v.iter().map(|x| x.0.block).collect::<std::collections::HashSet<_>>().len() as u64;
-        let run_ns = kmean * blocks * launches.get(&kernel).copied().unwrap_or(0);
+        let starts: Vec<u64> = ks.iter().filter(|k| k.2 == kernel).map(|k| k.0).collect();
+        let mut cell: HashMap<(usize, u32), u64> = HashMap::new();
+        for x in &v { *cell.entry((starts.partition_point(|&t| t <= x.0.start_ns / 2 + x.0.end_ns / 2), x.0.block)).or_default() += x.0.end_ns.saturating_sub(x.0.start_ns); }
+        let mut wall: HashMap<usize, u64> = HashMap::new();
+        for ((l, _), ns) in &cell { let w = wall.entry(*l).or_default(); *w = (*w).max(*ns); }
+        let run_ns = kmean * wall.len() as u64;
+        let total_ns: u64 = wall.values().sum();
         let mut sm: HashMap<u32, u64> = HashMap::new();
         for x in &v { *sm.entry(x.0.sm).or_default() += x.0.end_ns.saturating_sub(x.0.start_ns); }
         let (lo, hi) = (sm.values().min().copied().unwrap_or(0), sm.values().max().copied().unwrap_or(0));

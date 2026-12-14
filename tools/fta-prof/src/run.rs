@@ -431,6 +431,7 @@ pub fn deep_pass(o: &Opts, picks: &[String], secs: f64) -> Result<DeepResult, St
         ("FTA_GPU_METRICS_HOT".into(), o.hot_pcs.to_string()),
         ("FTA_GPU_METRICS_HOT_LINES".into(), o.hot_lines.to_string()),
         ("FTA_FINAL_OUT".into(), String::new()),
+        ("FTA_EAGER".into(), "1".into()),
     ];
     let mut child = spawn(&o.cmd, &env, &dir.join("target.log"))?;
     while !out.exists() && t.elapsed().as_secs_f64() < secs {

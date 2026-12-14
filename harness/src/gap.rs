@@ -301,7 +301,6 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
     let host_sync = bd["host_sync_pct"].as_f64().unwrap_or(0.0);
     let mut step_class = vec![];
     if eager > 1.5 { step_class.push("graph-incomplete"); }
-    if host_sync > 5.0 { step_class.push("host-sync"); }
     if idle > 0.1 * step_us { step_class.push("gpu-idle"); }
     if copy_only > COPY_EXPOSED_PCT { step_class.push("memcpy"); }
     let transfer = summary["transfers"]["bytes_in_loop"].as_f64().map(|b| b / n_steps);

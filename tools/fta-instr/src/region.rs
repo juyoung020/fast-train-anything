@@ -58,8 +58,10 @@ pub fn parse(b: &[u8]) -> Result<RegionFile, String> {
 
 impl RegionFile {
             pub fn events(&self, max: usize) -> Vec<RegionEvent> {
-        let step = (self.recs.len() / max.max(1)).max(1);
-        let mut v: Vec<RegionEvent> = self.recs.iter().step_by(step).filter(|r| r.t1 >= r.t0 && r.t0 != 0).map(|r| RegionEvent {
+        let mut recs: Vec<&RawRegion> = self.recs.iter().filter(|r| r.t1 >= r.t0 && r.t0 != 0).collect();
+        recs.sort_by_key(|r| r.t0);
+        let skip = recs.len().saturating_sub(max) / 2;
+        let mut v: Vec<RegionEvent> = recs.into_iter().skip(skip).take(max).map(|r| RegionEvent {
             region: self.names.get(&r.region).cloned().unwrap_or_else(|| format!("region{}", r.region)),
             block: r.block, sm: r.smid, warp: r.warp, start_ns: self.cal.to_host(r.t0), end_ns: self.cal.to_host(r.t1),
         }).collect();
@@ -89,5 +91,18 @@ mod tests {
         let e = f.events(100);
         assert_eq!(e.len(), 1);
         assert_eq!((e[0].region.as_str(), e[0].start_ns, e[0].end_ns, e[0].sm, e[0].block), ("load", 1500, 2100, 4, 9));
+    }
+}
+#[cfg(test)]
+mod sampling {
+    use super::*;
+    #[test]
+    fn capped_events_keep_every_region_of_a_repeating_pattern() {
+        let mut f = RegionFile::default();
+        for r in 0..3u32 { f.names.insert(r, format!("r{r}")); }
+        for l in 0..1000u64 { for r in 0..3u32 { f.recs.push(RawRegion { t0: 1 + l * 10 + r as u64, t1: 2 + l * 10 + r as u64, region: r, block: 0, smid: 0, warp: 0 }); } }
+        let e = f.events(300);
+        assert_eq!(e.len(), 300);
+        for r in 0..3 { assert!(e.iter().filter(|x| x.region == format!("r{r}")).count() >= 99); }
     }
 }

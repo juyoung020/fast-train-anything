@@ -385,11 +385,16 @@ impl<'a, S: Slots> Runner<'a, S> {
 
         pub fn step(&mut self) -> Res<()> {
         let _sc = crate::guard::step_scope();
-        let g = self.graph.as_ref().ok_or(Error("step before capture".into()))?;
-        g.launch(&self.streams[0])?;
+        static EAGER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *EAGER.get_or_init(|| std::env::var_os("FTA_EAGER").is_some()) {
+            self.enqueue_step()?;
+        } else {
+            let g = self.graph.as_ref().ok_or(Error("step before capture".into()))?;
+            g.launch(&self.streams[0])?;
+            self.stats.graph_launches += 1;
+        }
         let c = crate::guard::step_counters();
         self.stats.step_syncs += c.syncs + c.d2h + c.allocs;
-        self.stats.graph_launches += 1;
         self.stats.steps += 1;
         Ok(())
     }

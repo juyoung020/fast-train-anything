@@ -213,12 +213,6 @@ pub fn decide(i: &Input) -> Decision {
         return Decision::Diagnose { kernel: k.name.clone(), hypothesis };
     }
     if !i.history_step_us.is_empty() {
-        let mut stuck: Vec<&Kernel> = measured.iter().copied().filter(|k| fx(k.measured_us, k.bound_us) > KERNEL_STUCK_X).collect();
-        stuck.sort_by(|a, b| gap(b).total_cmp(&gap(a)));
-        if let Some(k) = stuck.first() {
-            return Decision::ReturnToPlanner { kernel: k.name.clone(), reason: format!("(c) {} measured {:.1} us is {:.1}x its design bound {:.1} us after a repair round (> {KERNEL_STUCK_X}x): pick another algorithm from the menu",
-                k.name, k.measured_us, fx(k.measured_us, k.bound_us), k.bound_us) };
-        }
         let mut seq = i.history_step_us.clone();
         seq.push(step);
         if seq.len() > STALL_ROUNDS {
@@ -411,11 +405,11 @@ mod tests {
     }
 
     #[test]
-    fn rule_c_stuck_kernel_after_a_round() {
+    fn rule_c_improving_rounds_keep_repairing_far_from_bound() {
         let mut i = base(vec![k("a", 40.0, 10.0), k("b", 20.0, 19.0)]);
         assert!(matches!(decide(&i), Decision::Repair { .. }));
         i.history_step_us = vec![80.0];
-        assert!(matches!(decide(&i), Decision::ReturnToPlanner { ref kernel, .. } if kernel == "a"));
+        assert!(matches!(decide(&i), Decision::Repair { .. }));
     }
 
     #[test]
