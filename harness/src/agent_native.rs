@@ -843,9 +843,13 @@ Your worktree now holds main merged under your version of each conflicting hunk;
     }
 
 
-    fn back_to_best(&mut self, best: &Option<(usize, f64, String)>, fix_cycles: &mut usize, speed_cycles: &mut usize, note: &mut Option<String>, why: &str) -> bool {
+    fn loop_done(&self, speed_cycles: usize, best_cycle: usize) -> bool {
+        speed_cycles >= self.a.speed_repairs.unwrap_or(usize::MAX) || speed_cycles - best_cycle >= PLATEAU_ROUNDS
+    }
+
+    fn back_to_best(&mut self, best: &Option<(usize, f64, String)>, best_cycle: usize, fix_cycles: &mut usize, speed_cycles: &mut usize, note: &mut Option<String>, why: &str) -> bool {
         let Some((r, _, commit)) = best.clone() else { return false };
-        if *speed_cycles >= self.a.speed_repairs || !self.state["agents_unavailable"].is_null() {
+        if self.loop_done(*speed_cycles, best_cycle) || !self.state["agents_unavailable"].is_null() {
             return false;
         }
         self.restore(r, &commit);
@@ -936,6 +940,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         let mut fix_cycles = 0usize;
         let mut speed_cycles = 0usize;
         let mut note: Option<String> = None;
+        let mut best_cycle = 0usize;
         let max = self.a.max_repairs;
         let run_id = self.state["started"].to_string();
         let mut measured_round = if best.is_some() {
@@ -947,7 +952,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let conflicts = self.merge_all()?;
             if !conflicts.is_empty() {
                 if fix_cycles >= max.max(1) || !self.state["agents_unavailable"].is_null() {
-                    if self.back_to_best(&best, &mut fix_cycles, &mut speed_cycles, &mut note, "its merge left conflicts") { continue; }
+                    if self.back_to_best(&best, best_cycle, &mut fix_cycles, &mut speed_cycles, &mut note, "its merge left conflicts") { continue; }
                     break;
                 }
                 fix_cycles += 1;
@@ -958,7 +963,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let (built, errs) = self.build()?;
             if !built {
                 if fix_cycles >= max.max(1) || !self.state["agents_unavailable"].is_null() {
-                    if self.back_to_best(&best, &mut fix_cycles, &mut speed_cycles, &mut note, "it did not build") { continue; }
+                    if self.back_to_best(&best, best_cycle, &mut fix_cycles, &mut speed_cycles, &mut note, "it did not build") { continue; }
                     break;
                 }
                 fix_cycles += 1;
@@ -982,7 +987,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let st = self.verify()?;
             if !st.all_pass() || st.modules.is_empty() {
                 if fix_cycles >= max || !self.state["agents_unavailable"].is_null() {
-                    if self.back_to_best(&best, &mut fix_cycles, &mut speed_cycles, &mut note, "it failed verify") { continue; }
+                    if self.back_to_best(&best, best_cycle, &mut fix_cycles, &mut speed_cycles, &mut note, "it failed verify") { continue; }
                     break;
                 }
                 fix_cycles += 1;
@@ -1020,7 +1025,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             measured_round += 1;
             let sp = self.measure(round)?;
             let Some(s) = sp else {
-                if self.back_to_best(&best, &mut fix_cycles, &mut speed_cycles, &mut note, "its end measurement failed") { continue; }
+                if self.back_to_best(&best, best_cycle, &mut fix_cycles, &mut speed_cycles, &mut note, "its end measurement failed") { continue; }
                 self.fail(&format!("end measurement of round {round} failed"));
                 break;
             };
@@ -1034,6 +1039,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             }
             if best.as_ref().map(|b| s.env_steps_per_s > b.1 * 1.02).unwrap_or(true) {
                 best = Some((round, s.env_steps_per_s, commit.clone()));
+                best_cycle = speed_cycles;
                 self.publish(round)?;
             } else if let Some(b) = best.clone() {
                 let phases = |r: usize| -> BTreeMap<String, f64> {
@@ -1084,7 +1090,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 Some(_) => false,
                 None => au.verdict == AuditVerdict::Clean && gap_items.is_empty(),
             };
-            if stop || speed_cycles >= self.a.speed_repairs || !self.state["agents_unavailable"].is_null() {
+            if stop || self.loop_done(speed_cycles, best_cycle) || !self.state["agents_unavailable"].is_null() {
+                self.event(json!({"loop_end": if stop { "judge stop" } else if speed_cycles - best_cycle >= PLATEAU_ROUNDS { "no new best build in the last rounds" } else if self.state["agents_unavailable"].is_null() { "speed repair cap" } else { "agents unavailable" }, "rounds": speed_cycles, "best_round": best.as_ref().map(|b| b.0)}));
                 break;
             }
             speed_cycles += 1;
@@ -1291,6 +1298,7 @@ pub const DESIGN_START: &str = " The design starts at the ideal bound: the first
 
 pub const FIRST_TARGET_X_CPU: f64 = 110.0;
 pub const PLAIN_RUNS: usize = 3;
+pub const PLATEAU_ROUNDS: usize = 3;
 pub const FIRST_TARGET_X_TORCH: f64 = 10.0;
 
 pub fn gpu_basics(root: &Path) -> String {

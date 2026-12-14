@@ -38,7 +38,7 @@ L4 (training-outcome equivalence) runs in the background and joins the report wh
 | 5 | fill once, in parallel | one worker per module writes every slot once; the harness builds and checks L1; spec gaps via `tfa spec ask`; a contract that does not fit → `tfa contract request` | workers — `agents/worker.md` |
 | 6 | end check | merge, `cargo build --release` (build errors go to the owning module's repair), `tfa verify`, one `fta-prof` end measurement, per-kernel predicted vs measured recalibrates the cost model | flow |
 | 7 | judge | `tfa judge` decides stop, repair, diagnose, replan, return to planner or fix the cost model (`agents/judge.md`); after the first plan everything but stop goes to the slot repairs; per-kernel predicted vs measured replaces SPEC.md `## Measurements` | flow |
-| 8 | repair | `--max-repairs N` bounds verify-failure rounds, `--speed-repairs N` speed rounds; the harness profiles the named kernels and puts the numbers in each item; each repair runs the verify command in its prompt | repair — `agents/repair.md` |
+| 8 | repair | `--max-repairs N` bounds verify-failure rounds, speed rounds run until 3 in a row bring no new best build (`--speed-repairs N` caps them); the harness profiles the named kernels and puts the numbers in each item; each repair runs the verify command in its prompt | repair — `agents/repair.md` |
 | 9 | L4 | `tfa train-eq` (background) | flow |
 | 10 | report | `tfa report` | flow |
 

@@ -383,9 +383,9 @@ pub struct GoNativeArgs {
     #[arg(help = "correctness repair rounds for build and verify failures, counted apart from --speed-repairs")]
     #[arg(long, default_value_t = 3)]
     pub max_repairs: usize,
-    #[arg(help = "speed repair rounds after a verified, measured build (audit/gap/judge items), counted apart from --max-repairs. 0 = measure once for the report")]
-    #[arg(long, default_value_t = 6)]
-    pub speed_repairs: usize,
+    #[arg(help = "cap on speed repair rounds after a verified, measured build, counted apart from --max-repairs; without it the loop runs until 3 rounds in a row bring no new best build or the judge stops. 0 = measure once for the report")]
+    #[arg(long)]
+    pub speed_repairs: Option<usize>,
 }
 
 #[derive(Args, Debug, Clone)]
