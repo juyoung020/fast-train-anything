@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+## [0.12.9] - 2026-12-14
+
+### Changed
+- 느려서 되돌린 라운드가 있으면 다음 수리·재계획에 단계별 시간(최고 라운드 → 되돌린 라운드, 많이 느려진 순)을 넘김
+
+### Fixed
+- 커널 안 단계 비율이 블록 시계 차이로 실행 수를 두 배로 세어 절반으로 나오던 문제: 블록당 실행 수로 나눠 스텝 기준 비율로
+
 ### Removed
 - 판정기 `fix_cost_model`(예측 빗나감 2배): 비용 모델을 다시 돌려 같은 판정을 반복할 뿐 아무것도 고치지 않던 단계
 
@@ -367,7 +375,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.8...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.9...HEAD
+[0.12.9]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.8...v0.12.9
 [0.12.8]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.7...v0.12.8
 [0.12.7]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.6...v0.12.7
 [0.12.6]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.5...v0.12.6

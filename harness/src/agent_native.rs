@@ -1032,7 +1032,16 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 best = Some((round, s.env_steps_per_s, commit.clone()));
                 self.publish(round)?;
             } else if let Some(b) = best.clone() {
-                reverted = Some(format!("Round {round} ({:.0} env-steps/s) was not faster than the best verified build (round {}, {:.0} env-steps/s) and was reverted; do not repeat that change.", s.env_steps_per_s, b.0, b.1));
+                let phases = |r: usize| -> BTreeMap<String, f64> {
+                    let g: J = load(&self.p(&format!(".tfa/final/rounds/r{r}/gap.json"))).unwrap_or(J::Null);
+                    g["kernels"].as_array().into_iter().flatten().flat_map(|k| k["phases"].as_array().cloned().unwrap_or_default().into_iter().filter_map(move |p| Some((format!("{}/{}", k["kernel"].as_str().unwrap_or(""), p["phase"].as_str()?), p["mean_us"].as_f64()?)))).collect()
+                };
+                let (now, was) = (phases(round), phases(b.0));
+                let mut diff: Vec<(String, f64, f64)> = now.iter().filter_map(|(k, v)| was.get(k).map(|w| (k.clone(), *w, *v))).collect();
+                diff.sort_by(|x, y| (y.2 - y.1).total_cmp(&(x.2 - x.1)));
+                let lines: Vec<String> = diff.iter().map(|(k, w, v)| format!("  {k}: {w:.2} -> {v:.2} us per pass")).collect();
+                let by_phase = if lines.is_empty() { String::new() } else { format!(" Phase times, best round -> this round (.tfa/final/rounds/r{round}/gap.json):\n{}", lines.join("\n")) };
+                reverted = Some(format!("Round {round} ({:.0} env-steps/s) was not faster than the best verified build (round {}, {:.0} env-steps/s) and was reverted; do not repeat that change.{by_phase}", s.env_steps_per_s, b.0, b.1));
                 self.restore(b.0, &b.2);
                 self.event(json!({"reverted_round": round, "to_round": b.0, "commit": b.2}));
             }
@@ -1153,6 +1162,9 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 let why = crate::gap::why_slow_lines(&gap, &[]);
                 if !why.is_empty() && !structural.iter().any(|s| s.contains("- why `")) {
                     structural.push(format!("Measured by the harness:\n{why}"));
+                }
+                if let Some(r) = &reverted {
+                    structural.insert(0, r.clone());
                 }
                 if !self.replan(&structural.join("\n"), cycles)? {
                     self.fail("replan after the end measurement failed");

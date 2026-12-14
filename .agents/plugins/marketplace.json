@@ -3,7 +3,7 @@
   "plugins": [
     {
       "name": "fast-train-anything",
-      "version": "0.12.8",
+      "version": "0.12.9",
       "source": "./",
       "policy": {
         "installation": "AVAILABLE"
