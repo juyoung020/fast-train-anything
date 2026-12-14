@@ -187,6 +187,9 @@ pub struct NativeResourcesArgs {
     #[arg(help = "compute capability, e.g. 89 (default: device.sm of .tfa/sol.json, else native)")]
     #[arg(long)]
     pub sm: Option<u32>,
+    #[arg(help = "native tree to compile, e.g. a repair worktree (default: the project's native/); with --dir the result is printed, not written")]
+    #[arg(long)]
+    pub dir: Option<PathBuf>,
 }
 
 #[derive(Args, Debug, Clone)]

@@ -1,4 +1,4 @@
-use crate::audit_types::{Audit, AuditVerdict};
+use crate::audit_types::Audit;
 use crate::judge::Decision;
 use crate::native_cli::{paths, BisectArgs, CardAuditArgs, ContractCheckArgs, Env, GoNativeArgs, NativeLintArgs, NativeNewArgs, NativeReportArgs, SolArgs, SpecAskArgs, TrainEqArgs, VerifyArgs, BaselineArgs};
 use crate::result_types::{load, save, Speed};
@@ -199,8 +199,8 @@ impl<'a> Flow<'a> {
                     Design once: write every slot from the spec, the recorded truth and the bounds; the harness builds and checks L1, verifies and measures.\n"));
             } else {
                 s.push_str(&format!("Your module: {m}. Work only in your current directory (your worktree of the native repo); edit only files your module owns.\n\
-                Check yourself with exactly this command: tfa --project \"{}\" verify --layers L1 --fast --module {m} --run \"{w}/{}\" --in-dir \"{w}/verify_in\" --out-dir \"{w}/verify_out\" --status \"{w}/status.json\" --out \"{w}/verify.json\" (all paths absolute, because tfa resolves relative paths against the project, not this dir). Time a kernel of your build with exactly: tfa --project \"{}\" kbench <kernel> --run \"{w}/{}\" --in-dir \"{w}/kbench_in\" --out \"{w}/kbench.json\"; measure after every change and keep going while it gets faster. GPU runs serialize themselves.\n",
-                project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, w = std::path::absolute(self.wt(m)).unwrap_or(self.wt(m)).display()));
+                Check yourself with exactly this command: tfa --project \"{}\" verify --layers L1 --fast --module {m} --run \"{w}/{}\" --in-dir \"{w}/verify_in\" --out-dir \"{w}/verify_out\" --status \"{w}/status.json\" --out \"{w}/verify.json\" (all paths absolute, because tfa resolves relative paths against the project, not this dir). Time a kernel of your build with exactly: tfa --project \"{}\" kbench <kernel> --run \"{w}/{}\" --in-dir \"{w}/kbench_in\" --out \"{w}/kbench.json\"; see its registers, spills, stack and shared memory with: tfa --project \"{}\" native resources --dir \"{w}\"; measure after every change and keep going while it gets faster. GPU runs serialize themselves.\n",
+                project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, project.display(), w = std::path::absolute(self.wt(m)).unwrap_or(self.wt(m)).display()));
             }
         }
         s.push_str(&measured_context(&self.env.project));
@@ -1088,7 +1088,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let stop = match &decision {
                 Some(Decision::Stop { .. }) => true,
                 Some(_) => false,
-                None => au.verdict == AuditVerdict::Clean && gap_items.is_empty(),
+                None => au.verdict == crate::audit_types::AuditVerdict::Clean && gap_items.is_empty(),
             };
             if stop || self.loop_done(speed_cycles, best_cycle) || !self.state["agents_unavailable"].is_null() {
                 self.event(json!({"loop_end": if stop { "judge stop" } else if speed_cycles - best_cycle >= PLATEAU_ROUNDS { "no new best build in the last rounds" } else if self.state["agents_unavailable"].is_null() { "speed repair cap" } else { "agents unavailable" }, "rounds": speed_cycles, "best_round": best.as_ref().map(|b| b.0)}));
@@ -1175,10 +1175,15 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             for r in reverted.iter().chain(note.take().iter()) {
                 for v in items.values_mut() { *v = format!("{r}\n{v}"); }
             }
-            self.event(json!({"route": {"slot": items.keys().collect::<Vec<_>>(), "structural": structural.len()}}));
-            if !items.is_empty() {
-                self.speed_repairs(items, cycles)?;
+            if items.is_empty() {
+                let step = gap["step_us"].as_f64().map(|v| format!("{v:.1}")).unwrap_or_else(|| "-".into());
+                let text = format!("The end measurement gives a step of {step} us and no item for this module (.tfa/final/rounds/r{round}/gap.json); time your kernels with kbench, find where the time goes and cut it.");
+                for m in &slots {
+                    items.insert(m.clone(), text.clone());
+                }
             }
+            self.event(json!({"route": {"slot": items.keys().collect::<Vec<_>>(), "structural": structural.len()}}));
+            self.speed_repairs(items, cycles)?;
         }
         if let Some((r, _, commit)) = best.clone() {
             let head = git(&self.native(), &["rev-parse", "HEAD"]).unwrap_or_default();

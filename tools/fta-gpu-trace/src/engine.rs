@@ -326,6 +326,8 @@ impl Engine {
         w.out.flush();
     }
         pub(crate) fn exit_flush(&self) {
+        if self.w.try_lock().is_err() { return; }
+        unsafe { self.cupti.cuptiActivityFlushAll(CUPTI_ACTIVITY_FLAG_FLUSH_FORCED as u32) };
         if let Ok(mut w) = self.w.try_lock() { w.out.flush(); }
     }
     pub(crate) fn take_mem(&self) -> Vec<u8> {

@@ -66,16 +66,15 @@ tools:
     desc: Ask for a missing detail of the computation spec (module agents never see the reference); answered by the analysis role as a new spec.yaml entry, never as code.
   - tool: tfa_spec_check
     cli: tfa spec check
-    tier: core
-    roles: [planner]
-    when_to_use: Use when SPEC.md or spec/steps changed; nothing cheaper runs the step programs.
+    tier: cli_only
+    when_to_use: Use when FTA's own SPEC.md or spec/steps changed; nothing cheaper runs the step programs.
     upstream_trigger: "SPEC.md edited"
     desc: Run every spec/steps program and check that each [claim] in SPEC.md names an existing step.
   - tool: tfa_glossary_check
     cli: tfa glossary check
     tier: core
     roles: [planner]
-    when_to_use: Use when the contract, SPEC.md or spec.d changed wording; try tfa_spec_check first for structural problems.
+    when_to_use: Use when the contract, SPEC.md or spec.d changed wording; try tfa_contract_check first for structural problems.
     upstream_trigger: "SPEC.md edited"
     desc: Fail on a glossary term that is neither a name in code or tool output nor a standard term, on one word with two meanings, and on a field name gone from code.
   - tool: tfa_explain
@@ -136,8 +135,9 @@ tools:
     desc: Peak VRAM at the target env count vs device memory, 128-byte alignment of every buffer and SoA stride, measured stream overlap vs sol co_resident.
   - tool: tfa_native_resources
     cli: tfa native resources
-    tier: flow
-    when_to_use: Use when the flow builds native/; the flow reads it for every diagnosis and contract resource check.
+    tier: core
+    roles: [repair]
+    when_to_use: Use when a kernel changed, to see its registers, spills, stack and shared memory before timing it; pass dir for a worktree. The flow reads the project's copy for every diagnosis and contract resource check.
     upstream_trigger: "build: pass; judge: Repair"
     desc: The one producer of registers, stack, spills and shared memory per kernel, from nvcc -Xptxas -v. Writes .tfa/native/resources.json.
   - tool: tfa_native_structure

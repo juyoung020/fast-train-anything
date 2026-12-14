@@ -237,18 +237,30 @@ pub fn write(project: &Path, log: &str) -> Res<BTreeMap<String, KernelRes>> {
 }
 
 pub fn measure(project: &Path, plugin_root: Option<&Path>, sm: u32) -> Res<BTreeMap<String, KernelRes>> {
-    let files = cu_files(&project.join(paths::NATIVE));
+    let log = tree_log(&project.join(paths::NATIVE), plugin_root, sm)?;
+    write(project, &log)
+}
+
+fn tree_log(dir: &Path, plugin_root: Option<&Path>, sm: u32) -> Res<String> {
+    let files = cu_files(dir);
     if files.is_empty() {
-        return Err(format!("no .cu files under {}", project.join(paths::NATIVE).display()));
+        return Err(format!("no .cu files under {}", dir.display()));
     }
     let inc: Vec<PathBuf> = plugin_root.map(|r| r.join("native/fta-core/kernels")).filter(|p| p.is_dir()).into_iter().collect();
-    let log = compile_log(&files, &inc, sm)?;
-    write(project, &log)
+    compile_log(&files, &inc, sm)
 }
 
 pub fn run(env: &Env, a: &NativeResourcesArgs) -> Res<Outcome> {
     let m = match &a.log {
         Some(p) => write(&env.project, &std::fs::read_to_string(env.path(p)).map_err(|e| format!("{}: {e}", p.display()))?)?,
+        None if a.dir.is_some() => {
+            let sm = a.sm.unwrap_or_else(|| sol_sm(&env.project));
+            let root = env.plugin_root().ok();
+            match tree_log(&env.path(a.dir.as_ref().unwrap()), root.as_deref(), sm) {
+                Ok(log) => map_names(&parse(&log), &contract_names(&env.project)),
+                Err(e) => return Ok(Outcome::fail(&e, "install the CUDA toolkit (nvcc)")),
+            }
+        }
         None => {
             let sm = a.sm.unwrap_or_else(|| sol_sm(&env.project));
             let root = env.plugin_root().ok();

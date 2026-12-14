@@ -6,6 +6,19 @@
 
 ## [Unreleased]
 
+## [0.12.17] - 2026-12-14
+
+### Added
+- 수리 에이전트가 자기 작업 사본의 레지스터·넘침·스택·공유 메모리를 직접 봄(`tfa native resources --dir`, MCP `tfa_native_resources`), 수리 지시문에 명령 포함
+
+### Changed
+- 플래너 도구에서 `tfa_spec_check` 뺌(사용자 프로젝트엔 spec/steps가 없음, FTA 자체 검사용으로만 남김)
+
+### Fixed
+- 측정 기록 유실: 측정 중 50 ms마다·종료 때 강제 플러시, 커널 기록이 0이 되던 회차 없앰
+- 커널 시간이 하나도 안 잡힌 회차에서 판정이 "고칠 틈 없음"으로 멈추던 것 — 이제 kbench로 재고 줄이라는 수리로 넘김
+- 판정이 수리를 시켰는데 모듈 항목이 비면 수리가 건너뛰어지던 것
+
 ## [0.12.16] - 2026-12-14
 
 ### Changed
@@ -452,7 +465,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.16...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.17...HEAD
+[0.12.17]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.16...v0.12.17
 [0.12.16]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.15...v0.12.16
 [0.12.15]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.14...v0.12.15
 [0.12.14]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.13...v0.12.14

@@ -211,8 +211,10 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut 
     Ok((s, stop, code))
 }
 
+pub const TRACE_FLUSH_MS: u32 = 50;
+
 fn fta_gpu_trace_env(trace: &Path, ctl: &Path) -> Vec<(String, String)> {
-    vec![("FTA_TRACE_OUT".into(), trace.display().to_string()), ("FTA_TRACE_CTL".into(), ctl.display().to_string())]
+    vec![("FTA_TRACE_OUT".into(), trace.display().to_string()), ("FTA_TRACE_CTL".into(), ctl.display().to_string()), ("FTA_TRACE_FLUSH_MS".into(), TRACE_FLUSH_MS.to_string())]
 }
 
 pub fn run(o: &Opts) -> Result<Bundle, String> {

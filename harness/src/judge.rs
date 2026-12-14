@@ -249,8 +249,11 @@ pub fn decide(i: &Input) -> Decision {
         cov += gap(k);
         picked.push(k.name.clone());
     }
-    if picked.is_empty() {
+    if picked.is_empty() && !measured.is_empty() {
         return Decision::Stop { reason: "(f) no implementation gap left a repair can act on".into() };
+    }
+    if picked.is_empty() {
+        return Decision::Diagnose { kernel: "step".into(), hypothesis: format!("no kernel of the contract has a measured time in this round, so the {step:.1} us step cannot be split; time each kernel with kbench and cut the largest") };
     }
     let phases: String = ranked.iter().filter(|k| picked.contains(&k.name)).map(|k| phase_note(k)).collect();
     Decision::Repair { reason: format!("(b) implementation gap {total_gap:.1} us; {} kernels ranked by step-time share cover {:.0}%{phases}", picked.len(), 100.0 * fx(cov, total_gap)), kernels: picked }
