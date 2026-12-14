@@ -224,7 +224,26 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
     }
 
         pub fn run_l2(&mut self, case: &Case) -> Res<Tensors> {
-        let img = self.input_image(case)?;
+        let img = sentinel_image(self.bufs(), self.r.slots.arena_bytes());
+        self.upload_image(&img)?;
+        self.r.init_buffers(case.seed)?;
+        let mut site_calls: BTreeMap<String, u64> = BTreeMap::new();
+        for &k in self.r.slots.setup() {
+            let kd = self.r.slots.kernels()[k].clone();
+            let mut sc = vec![];
+            let cl: Vec<(String, u64)> = kd.rng.iter().map(|s| (s.to_string(), *site_calls.get(*s).unwrap_or(&0))).collect();
+            let rng = self.injected(case.seed, k, &cl, &mut sc)?;
+            self.r.launch(k, 0, &rng, self.r.s())?;
+            self.s().sync()?;
+            for s in kd.rng {
+                *site_calls.entry(s.to_string()).or_default() += if kd.rng_once.contains(s) { 1 } else { kd.loop_n.max(1) as u64 };
+            }
+        }
+        let mut img = self.download_image()?;
+        for (k, spec) in case.inputs.clone() {
+            let t = self.tensor(&spec)?;
+            replay::put(&mut img, self.r.slots.buffers(), &k, &t)?;
+        }
         self.upload_image(&img)?;
         let mut rtruth: Option<Tensors> = None;
         if !self.replay.is_empty() {
@@ -239,13 +258,6 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
         let want: std::collections::BTreeSet<&str> = case.outputs.iter().map(|s| s.as_str()).collect();
         let mut rec = Tensors::new();
         let mut calls: BTreeMap<String, u64> = BTreeMap::new();
-        let mut site_calls: BTreeMap<String, u64> = BTreeMap::new();
-        for &k in self.r.slots.setup() {
-            let kd = &self.r.slots.kernels()[k];
-            for s in kd.rng {
-                *site_calls.entry(s.to_string()).or_default() += if kd.rng_once.contains(s) { 1 } else { kd.loop_n.max(1) as u64 };
-            }
-        }
         let order = self.r.slots.order().to_vec();
         for _ in 0..case.iters {
             self.walk_l2(case, &order, 0, &want, &mut rec, &mut calls, &mut site_calls, rtruth.as_ref())?;

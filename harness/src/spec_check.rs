@@ -220,8 +220,9 @@ pub fn residue(project: &Path, md: &str, root: Option<&Path>) -> Vec<String> {
         }
         for w in HISTORY_WORDS {
             let hit = low.match_indices(w).any(|(p, _)| {
-                let b = low[..p].chars().next_back().map_or(true, |c| !c.is_alphanumeric());
-                let a = low[p + w.len()..].chars().next().map_or(true, |c| !c.is_alphanumeric());
+                let word = |c: char| c.is_alphanumeric() || c == '_' || c == '`';
+                let b = low[..p].chars().next_back().map_or(true, |c| !word(c));
+                let a = low[p + w.len()..].chars().next().map_or(true, |c| !word(c));
                 b && a
             });
             if hit {
@@ -267,6 +268,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    #[test]
+    fn history_words_skip_identifiers() {
+        let d = std::env::temp_dir().join(format!("tfa_hist_{}", std::process::id()));
+        let r = super::residue(&d, "- ratio uses old_logp and `old`\n", None);
+        assert!(r.iter().all(|x| !x.contains("history word")), "{r:?}");
+        let r = super::residue(&d, "- the old design\n", None);
+        assert!(r.iter().any(|x| x.contains("history word")), "{r:?}");
+    }
     #[test]
     fn claims_name_steps() {
         let c = super::claims("## Design\n- [claim S-3] tile fits smem (spec/steps/03_tile.py, spec/steps/04_x/)\n- plain bullet\n* [claim S-4] no step\n");

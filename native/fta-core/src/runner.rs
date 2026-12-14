@@ -294,7 +294,15 @@ impl<'a, S: Slots> Runner<'a, S> {
     }
 
             pub fn init_state(&mut self) -> Res<()> {
-        self.slots.init(&self.ctx, self.s(), self.base(), self.seed)?;
+        self.init_buffers(self.seed)?;
+        for &k in self.slots.setup() {
+            self.launch(k, 0, &self.rng_for(k), self.s())?;
+        }
+        self.ctx.sync()
+    }
+
+    pub fn init_buffers(&self, seed: u64) -> Res<()> {
+        self.slots.init(&self.ctx, self.s(), self.base(), seed)?;
         for (name, v) in self.slots.inits() {
             let b = self.slots.buffers().iter().find(|b| b.name == *name).ok_or(Error(format!("init: no buffer {name}")))?;
             let one = encode_value(b.dtype, *v)?;
@@ -302,10 +310,7 @@ impl<'a, S: Slots> Runner<'a, S> {
             let d = self.arena.get(self.main).slice(b.offset, b.bytes);
             self.ctx.upload(self.s(), d, &host)?;
         }
-        for &k in self.slots.setup() {
-            self.launch(k, 0, &self.rng_for(k), self.s())?;
-        }
-        self.ctx.sync()
+        Ok(())
     }
 
     fn rng_for(&self, k: usize) -> Vec<RngArg> {

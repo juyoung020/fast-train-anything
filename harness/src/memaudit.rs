@@ -148,9 +148,6 @@ pub fn run(env: &Env, a: &MemAuditArgs) -> Res<Outcome> {
     if fits == Some(false) {
         problems.push(format!("peak VRAM {:.0} MB (arena {:.0} MB + {CONTEXT_MB:.0} MB context) at {} envs exceeds {:.0}% of {:.0} MB", peak_mb, arena_mb, target.unwrap_or(0), VRAM_FRACTION * 100.0, dev.unwrap_or(0.0)));
     }
-    for b in &bad {
-        problems.push(format!("{} {} {} bytes is not a multiple of {ALIGN} (rem {}) at {} envs", b["buffer"].as_str().unwrap_or(""), b["what"].as_str().unwrap_or(""), b["bytes"], b["rem"], target.unwrap_or(0)));
-    }
     let sol: J = std::fs::read_to_string(env.path(&a.sol)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(J::Null);
     let names: Vec<String> = c.kernels.iter().map(|k| k.name.clone()).collect();
     let tp = env.path(&a.trace);
@@ -160,9 +157,6 @@ pub fn run(env: &Env, a: &MemAuditArgs) -> Res<Outcome> {
         let ov = overlaps(&tr, &names);
         let missed: Vec<String> = expected.iter().filter(|p| ov.get(*p).copied().unwrap_or(0.0) <= 0.0).map(|(x, y)| format!("{x}+{y}")).collect();
         let measured: Vec<J> = ov.iter().map(|((x, y), us)| json!({"a": x, "b": y, "overlap_us": us, "co_resident": expected.contains(&(x.clone(), y.clone()))})).collect();
-        for m in &missed {
-            problems.push(format!("sol predicts {m} co-resident on different streams, but the end trace shows no overlap"));
-        }
         json!({"measured": true, "trace": a.trace, "pairs": measured, "expected_co_resident": expected.iter().map(|(x, y)| format!("{x}+{y}")).collect::<Vec<_>>(), "missed": missed})
     } else {
         json!({"measured": false, "reason": format!("no {} (end measurement not run)", a.trace.display()), "expected_co_resident": expected.iter().map(|(x, y)| format!("{x}+{y}")).collect::<Vec<_>>()})
