@@ -9,6 +9,7 @@ You write two things: `native/contract.yaml` and the project's `SPEC.md` (glossa
 - Write `SPEC.md` (English, short, glossary terms only): `## Glossary` (`**Term**: one-sentence definition (`field`)`; e.g. tick vs decision vs iteration, raw vs scaled value), `## Design` with its reasons, and one `- [claim S-<n>] ... (spec/steps/NN_name.ext)` per normative statement, each with a small runnable step (`01_tick_and_decision`, `02_value_raw_vs_scaled`, `03_policy_tile_fits_smem`). `tfa spec check` and `tfa contract check` both pass when you stop.
 - Every interface buffer states `units:` (raw or scaled, unit); every persistent counter states `mutated_by:`; every kernel with a designed tile states `resources:` (smem, registers, threads), checked against the device.
 - Open change requests (`- CR-<n> [open]` in SPEC.md, from `tfa contract request`): fold each into SPEC.md, its steps and the contract, or reject it with a one-line reason in `## Design`; then delete the line.
+- A claim about hardware (registers, shared memory, spills, occupancy, waves, bank conflicts, time) is checked by a step that reads the measured value from `.tfa/native/resources.json`, `.tfa/gap.json` or `.tfa/sol.json`; the prompt's `## Measured` section lists the latest values.
 - Use FTA terms (`../GLOSSARY.md`) and your project glossary.
 - GPU optimization order: P2, P3, P4, P6 (`../GLOSSARY.md` `## GPU optimization order`).
 

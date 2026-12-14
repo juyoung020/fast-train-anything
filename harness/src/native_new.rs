@@ -315,7 +315,7 @@ pub fn run(env: &Env, a: &NativeNewArgs) -> Res<Outcome> {
     let spec = if spath.exists() { Some(Spec::load(&spath)?) } else { None };
     let vocab = Vocab::load(&root.join(paths::VOCAB))?;
     let tech = contract_check::technique_ids(&root.join("ontology/index.json"), Some(&root.join("ontology/TECHNIQUES.md")))?;
-    let probs = contract_check::check(&c, spec.as_ref(), &vocab, &tech);
+    let probs = contract_check::well_formed(&c, spec.as_ref(), &vocab, &tech);
     if !probs.is_empty() {
         let text = contract_check::render(&probs, &cpath) + "\nfix the contract (tfa contract check), then tfa native new";
         return Ok(Outcome::new("fail", json!({"error": "contract check failed", "problems": probs}), text));

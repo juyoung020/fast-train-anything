@@ -6,6 +6,18 @@
 
 ## [Unreleased]
 
+## [0.12.4] - 2026-12-14
+
+### Added
+- 에이전트 지시문마다 `## Measured`: 최신 측정값(컴파일러 자원·끝 측정·하한)을 파일 출처와 함께 자동으로 넣음
+- 훅이 직접 만든 측정(타이머 코드·손으로 돌린 자원 보고)과 fta-core 부품의 사본(Philox 상수·curand·셔플 리덕션 루프)을 막고, 쓸 도구·부품을 알려 줌
+- `tfa spec check`: 하드웨어 숫자를 측정 파일을 읽지 않고 손으로 계산하는 확인 스크립트를 실패시킴
+- GPU 기본 원칙 B11 "지연이 정하는 스텝은 span(가장 긴 의존성 체인) × 단계 지연이 시간이다: span부터 줄인다"와 용어집 항목 Span 추가
+- 첫 설계 지시 강화: 목표 스텝 시간(CPU 기준 대비 100배, 파이토치 GPU 기준 대비 10배)을 주고, 후보 뼈대마다 `.tfa/sol.json` 숫자(대역폭·피크·span×실측 연산 지연)로 스텝을 추정해 하한에 가장 가깝고 목표 아래인 뼈대를 고르게 함. 다른 프로젝트 설계는 출발점이 아니라 참고로만
+
+### Changed
+- 계약 검사 `handoff`를 `round-trip`으로 바꿈: 스텝 안 커널 사이 전역 메모리 왕복은 이유를 적어도 통과하지 않음. 계약의 `handoff` 칸 삭제. B10은 "스텝당 커널 하나, 블록 사이 의존은 커널 안 grid sync·cluster barrier로"
+
 ### Fixed
 - `tfa sol`의 예측 스텝 시간(`predicted_step_us`, 판정 기록의 예측값)이 이상 하한보다 낮게 나오던 문제: 커널 합계가 하한보다 작으면 하한으로 올리고 `predicted_floored_by_ideal`로 표시 (cartpole4: 3.25 → 49.5 µs)
 
@@ -299,7 +311,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.3...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.4...HEAD
+[0.12.4]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.3...v0.12.4
 [0.12.3]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.0...v0.12.1

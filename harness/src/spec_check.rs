@@ -74,6 +74,22 @@ fn command(step: &Path) -> Option<Command> {
 
 pub const STEP_TIMEOUT_S: f64 = 300.0;
 
+pub const MEASURED_FILES: &str = ".tfa/native/resources.json (tfa native resources: registers, shared memory, stack, spills), .tfa/gap.json (end measurement: us per kernel and phase, occupancy, waves, local bytes, bank conflicts) or .tfa/sol.json (tfa sol: bounds and op latencies)";
+const HW_WORDS: &[&str] = &["regs", "register", "spill", "smem", "shared memory", "sharedmem", "occupancy", "waves", "stack_bytes", "local memory", "bank conflict", "latency", "bandwidth", "us per", "step_us", "16384", "65536", "101376", "49152"];
+const MEASURED_REFS: &[&str] = &["resources.json", "gap.json", "sol.json", "speed.json", "kbench", "tfa native resources", "tfa sol"];
+
+pub fn hand_measured(step: &Path) -> Option<String> {
+    let mut text = String::new();
+    let files: Vec<PathBuf> = if step.is_dir() { std::fs::read_dir(step).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect() } else { vec![step.to_path_buf()] };
+    for f in files {
+        text += &std::fs::read_to_string(f).unwrap_or_default().to_lowercase();
+    }
+    if MEASURED_REFS.iter().any(|r| text.contains(r)) {
+        return None;
+    }
+    HW_WORDS.iter().find(|w| text.contains(*w)).map(|w| w.to_string())
+}
+
 fn run_step(c: &mut std::process::Command, project: &Path) -> Result<(bool, String), String> {
     let log = std::env::temp_dir().join(format!("tfa_spec_step_{}_{}.log", std::process::id(), crate::util::now()));
     let f = std::fs::File::create(&log).map_err(|e| e.to_string())?;
@@ -117,6 +133,11 @@ pub fn run(env: &Env, only: Option<&str>) -> Res<Outcome> {
     }
     let root = env.plugin_root().ok();
     problems.extend(residue(&project, &md, root.as_deref()));
+    for s in &all {
+        if let Some(w) = hand_measured(s) {
+            problems.push(format!("{}: works out `{w}` by hand; read it from {MEASURED_FILES}", rel(s)));
+        }
+    }
     let mut results = vec![];
     for s in all.iter().filter(|s| only.map_or(true, |o| rel(s).contains(o))) {
         let Some(mut c) = command(s) else {
@@ -184,6 +205,21 @@ pub fn residue(project: &Path, md: &str, root: Option<&Path>) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hand_measured_steps_are_named() {
+        let d = std::env::temp_dir().join(format!("tfa_hm_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let a = d.join("19_regs.py");
+        std::fs::write(&a, "cap = 16384 // (5 * 32)\nprint('regs', cap)\n").unwrap();
+        assert_eq!(super::hand_measured(&a).as_deref(), Some("regs"));
+        std::fs::write(&a, "import json\nr = json.load(open('.tfa/native/resources.json'))\nprint(r['rollout']['regs'] <= 96)\n").unwrap();
+        assert_eq!(super::hand_measured(&a), None);
+        std::fs::write(&a, "print(sum([1, 2]) == 3)\n").unwrap();
+        assert_eq!(super::hand_measured(&a), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn claims_name_steps() {
         let c = super::claims("## Design\n- [claim S-3] tile fits smem (spec/steps/03_tile.py, spec/steps/04_x/)\n- plain bullet\n* [claim S-4] no step\n");

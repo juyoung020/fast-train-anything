@@ -34,7 +34,8 @@ One name per thing: FTA documents, contract fields, tool output and briefs use t
 - B7 A warp reads consecutive addresses (coalesced).
 - B8 Threads of a warp take the same branch; per-element branches become selects or sorted work.
 - B9 Transfers and independent work overlap on streams inside the captured graph.
-- B10 One kernel per step where dependencies allow: a buffer one kernel writes and another reads inside the step is a global round trip, kept only with its reason (`handoff`) in the contract.
+- B10 One kernel per step: stages that need every block's results meet at a grid sync or cluster barrier inside the kernel, never at a kernel boundary (a global round trip).
+- B11 When the step is latency-bound, its time is the span (the longest dependency chain of stages) times the per-stage latency: shorten the span first (fewer barriers, warp-level sync over block-level, independent stages overlapped, the chain's values kept in registers).
 
 ## GPU optimization order
 
@@ -58,6 +59,7 @@ One name per thing: FTA documents, contract fields, tool output and briefs use t
 **Spill**: registers the compiler moves to local memory (`spill_bytes`).
 **Local memory**: per-thread memory in DRAM behind L1 (`local_ws_bytes`).
 **Shared memory**: on-chip memory of one block (`smem_bytes`).
+**Span**: the longest dependency chain in a step, stages that each wait for the one before (work-span model; also called critical path length); its length times the per-stage latency is the step's floor when the work is too small to fill the GPU (`stages`).
 **Bank conflict**: shared-memory accesses of a warp served one after another (`l1tex__data_bank_conflicts_pipe_lsu_mem_shared.sum`).
 **L1 cache**: per-SM cache shared with shared memory (`l1_free_bytes`).
 **L2 cache**: cache shared by all SMs (`l2_roundtrip_bound_us`).

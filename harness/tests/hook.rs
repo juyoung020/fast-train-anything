@@ -200,3 +200,23 @@ fn blocks_agents_reading_answer_keys() {
     }
     assert!(pre_tool_use(&call(&p, "Read", json!({"file_path": "C:/plugin/skills/training-fast-anything/contract.md"})), "planner", Some(&r)).is_none());
 }
+
+#[test]
+fn agents_use_the_measurement_tools_and_core_parts() {
+    let (p, r) = project("selfmeasure");
+    let f = p.join("native/sim/kernels/sim_step.cu");
+    let edit = |text: &str, role: &str| pre_tool_use(&call(&p, "Write", json!({"file_path": f.to_string_lossy(), "content": text})), role, Some(&r));
+    assert!(edit("cudaEvent_t a; cudaEventRecord(a);", "worker").unwrap().contains(".tfa/gap.json"));
+    assert!(edit("long long t0 = clock64();", "repair").unwrap().contains("phases:"));
+    assert!(edit("uint32_t m = 0xD2511F53u;", "worker").unwrap().contains("philox"));
+    assert!(edit("for (int o = 16; o; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);", "worker").unwrap().contains("warp_reduce"));
+    assert!(edit("float y = __shfl_sync(0xffffffffu, x, 0);", "worker").is_none());
+    assert!(edit("cudaEventRecord(a);", "").is_none());
+    let step = p.join("spec/steps/09_t.py");
+    let why = pre_tool_use(&call(&p, "Write", json!({"file_path": step.to_string_lossy(), "content": "import time\nt = time.perf_counter()"})), "planner", Some(&r));
+    assert!(why.unwrap().contains("hand-made timing"));
+    let bash = |cmd: &str| pre_tool_use(&call(&p, "Bash", json!({"command": cmd})), "planner", Some(&r));
+    assert!(bash("nvcc -Xptxas -v native/sim/kernels/sim_step.cu").unwrap().contains("tfa native resources"));
+    assert!(bash("cuobjdump --dump-resource-usage a.exe").unwrap().contains("resources.json"));
+    assert!(bash("tfa native resources").is_none());
+}

@@ -53,8 +53,13 @@ pub fn flat_order(order: &[Step]) -> Vec<String> {
 pub const MAX_PHASES: usize = 16;
 
 pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTreeSet<String>) -> Vec<Problem> {
+    let mut out = well_formed(c, spec, vocab, techniques);
+    out.extend(round_trips(c));
+    out
+}
+
+pub fn well_formed(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTreeSet<String>) -> Vec<Problem> {
     let mut out = vec![];
-    out.extend(handoffs(c));
     let modules: BTreeSet<&str> = c.modules.keys().map(String::as_str).collect();
     let module_ok = |m: &str| modules.contains(m);
 
@@ -728,19 +733,19 @@ pub fn project_glossary_findings(project: &Path, root: &Path) -> Vec<String> {
     crate::glossary::project_problems(project, Some(root)).into_iter().map(|g| format!("{}: {}", g.file, g.msg)).collect()
 }
 
-pub fn handoffs(c: &Contract) -> Vec<Problem> {
+pub fn round_trips(c: &Contract) -> Vec<Problem> {
     let step: BTreeSet<String> = flat_order(&c.order).into_iter().collect();
     let mut out = vec![];
     for b in &c.buffers {
-        if b.lifetime == crate::contract_types::Lifetime::Persistent || b.handoff.as_deref().is_some_and(|h| !h.trim().is_empty()) {
+        if b.lifetime == crate::contract_types::Lifetime::Persistent {
             continue;
         }
         let in_step = |k: &&crate::contract_types::Kernel| step.contains(&k.name);
         let writers: Vec<&str> = c.kernels.iter().filter(in_step).filter(|k| k.writes.contains(&b.name)).map(|k| k.name.as_str()).collect();
-        let readers: Vec<&str> = c.kernels.iter().filter(in_step).filter(|k| k.reads.contains(&b.name) && !writers.contains(&k.name.as_str())).map(|k| k.name.as_str()).collect();
+        let readers: Vec<&str> = c.kernels.iter().filter(in_step).filter(|k| k.launch.kind != crate::contract_types::LaunchKind::Copy && k.reads.contains(&b.name) && !writers.contains(&k.name.as_str())).map(|k| k.name.as_str()).collect();
         if !writers.is_empty() && !readers.is_empty() {
-            out.push(p("handoff", format!("buffer={} is written by {} and read by {} inside the step: a global-memory round trip (B3, B10)", b.name, writers.join(", "), readers.join(", ")),
-                "fuse the writer and the reader into one kernel so the data stays in shared memory or registers, or give the buffer `handoff: <the dependency that forces it through global memory>`"));
+            out.push(p("round-trip", format!("buffer={} is written by {} and read by {} inside the step: a global-memory round trip (B3, B10)", b.name, writers.join(", "), readers.join(", ")),
+                "fuse the writer and the reader into one kernel: the data stays in shared memory or registers, and a dependency across blocks meets at a grid sync or cluster barrier inside the kernel"));
         }
     }
     out

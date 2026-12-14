@@ -205,6 +205,7 @@ impl<'a> Flow<'a> {
                 project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, w = std::path::absolute(self.wt(m)).unwrap_or(self.wt(m)).display()));
             }
         }
+        s.push_str(&measured_context(&self.env.project));
         s.push_str("\n## Task\n");
         s.push_str(task);
         s
@@ -301,6 +302,16 @@ impl<'a> Flow<'a> {
             return Ok(Some(o));
         }
         Ok(None)
+    }
+
+    fn first_target(&self) -> Option<(f64, f64, &'static str)> {
+        let speed: J = load(&self.p(".tfa/baseline/speed.json")).ok()?;
+        speed["env_steps_per_s"].as_f64().filter(|x| *x > 0.0)?;
+        let step_us = speed["step_median_us"].as_f64().filter(|x| *x > 0.0)?;
+        let summary: J = load(&self.p(".tfa/baseline/prof/summary.json")).unwrap_or(J::Null);
+        let gpu = summary["kernels_total"].as_f64().unwrap_or(0.0) > 0.0 || summary["top_kernels"].as_array().is_some_and(|a| !a.is_empty());
+        let (x, what) = if gpu { (FIRST_TARGET_X_TORCH, "the PyTorch GPU reference") } else { (FIRST_TARGET_X_CPU, "the CPU reference") };
+        Some((x, step_us / x, what))
     }
 
     fn judge(&mut self) -> Option<Decision> {
@@ -920,7 +931,11 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let task = "Write native/contract.yaml for a new, fast native program computing what .tfa/baseline/spec.yaml records. \
                 Include an L3 statistics buffer (`truth: l3/<name>` for every name in .tfa/baseline/truth/l3.safetensors, with a count buffer `<buffer>_n`) so L3 can be verified, and a `setup:` list plus `truth:`/`init:` for every persistent buffer so training starts from the reference's initial state (see contract.md, rule initial-state). \
                 Design it new for this hardware and the lower bounds in .tfa/sol.json; the contract shape is in skills/training-fast-anything/contract-shape.md (one kernel per reference function is a smell). \
-                Write SPEC.md's glossary, design and claims with steps. The flow runs `tfa native new`, `tfa sol` and the measurement.".to_string();
+                Write SPEC.md's glossary, design and claims with steps. The flow runs `tfa native new`, `tfa sol` and the measurement.".to_string()
+                + &self.first_target().map(|(x, t, what)| format!(" \
+                Target: the first measured build is at least {x:.0}x {what}, a step of at most {t:.1} us, and later rounds only polish it, so the skeleton is chosen here with headroom. \
+                Before writing the contract, estimate each candidate skeleton's step from the numbers in .tfa/sol.json: per kernel the larger of bytes over bandwidth, flops over peak, and span (B11) times the measured op latencies in `ideal.op_latency_ns`, plus barriers and launches; keep the skeleton whose estimate sits nearest the ideal bound and well under the target, and write the estimate per kernel with its arithmetic in SPEC.md. \
+                Design from the reference and this hardware: a design from another project is a source of ideas, never the starting skeleton.")).unwrap_or_default();
             if !self.plan("plan", task)? {
                 self.save()?;
                 return Ok(Outcome::fail("planner: contract check never passed", "see .tfa/flow.json and tfa contract check"));
@@ -1284,6 +1299,50 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         Ok(Outcome::new(&verdict, data, text))
     }
 }
+
+pub fn measured_context(project: &Path) -> String {
+    let res = crate::ptxas::load(project).unwrap_or_default();
+    let gap: J = load(&project.join(".tfa/gap.json")).unwrap_or(J::Null);
+    let sol: J = load(&project.join(".tfa/sol.json")).unwrap_or(J::Null);
+    let speed: J = load(&project.join(".tfa/baseline/speed.json")).unwrap_or(J::Null);
+    if res.is_empty() && gap.is_null() && sol.is_null() {
+        return String::new();
+    }
+    let f = |v: &J| v.as_f64().map(|x| if x.abs() >= 100.0 || x.fract() == 0.0 { format!("{x:.0}") } else { format!("{x:.2}") }).unwrap_or("-".into());
+    let mut s = String::from("\n## Measured\nThe harness measures after every build. These numbers come from its tools; read them here or in the named files, never recompute or re-measure them by hand.\n");
+    let base = speed["step_median_us"].as_f64();
+    if let Some(st) = gap["step_us"].as_f64() {
+        s += &format!("- step {st:.1} us (end measurement, .tfa/gap.json){}; ideal bound {} us (.tfa/sol.json); global round-trip {} B/step\n",
+            base.map(|b| format!(", {:.0}x the reference's {b:.0} us", b / st)).unwrap_or_default(), f(&gap["ideal_us"]), f(&gap["global_roundtrip_bytes_per_step"]));
+    } else if let Some(m) = sol["ideal"]["min_step_s"].as_f64() {
+        s += &format!("- ideal bound {:.1} us (.tfa/sol.json); op latencies ns {}\n", m * 1e6, sol["ideal"]["op_latency_ns"]);
+    }
+    let mut names: Vec<String> = res.keys().filter(|k| !k.starts_with("fta_")).cloned().collect();
+    for k in gap["kernels"].as_array().into_iter().flatten() {
+        if let Some(n) = k["kernel"].as_str().filter(|n| !names.iter().any(|x| x == n)) {
+            names.push(n.to_string());
+        }
+    }
+    for n in names {
+        let mut parts = vec![];
+        if let Some(r) = res.get(&n) {
+            parts.push(format!("{} regs, smem {} B, spill {}/{} B, stack {} B (ptxas, .tfa/native/resources.json)", r.regs, r.smem_bytes, r.spill_store_bytes, r.spill_load_bytes, r.stack_bytes));
+        }
+        if let Some(k) = gap["kernels"].as_array().and_then(|a| a.iter().find(|k| k["kernel"].as_str() == Some(n.as_str()))) {
+            let st = &k["structure"];
+            parts.push(format!("{} us/step, bound {} us, grid {}x{}, waves {}, occupancy {}%, local {} B moved, bank conflicts {}, dram ratio {} (.tfa/gap.json)",
+                f(&k["measured_us_per_step"]), f(&k["bound_us"]), f(&st["grid_blocks"]), f(&st["block_threads"]), f(&st["waves"]), f(&st["achieved_occupancy_pct"]), f(&st["local_bytes"]), f(&st["shared_bank_conflicts"]), f(&k["dram_ratio"])));
+            for ph in k["phases"].as_array().into_iter().flatten() {
+                parts.push(format!("phase {} {} us", ph["phase"].as_str().unwrap_or("-"), f(&ph["mean_us"])));
+            }
+        }
+        s += &format!("- {n}: {}\n", parts.join("; "));
+    }
+    s
+}
+
+pub const FIRST_TARGET_X_CPU: f64 = 100.0;
+pub const FIRST_TARGET_X_TORCH: f64 = 10.0;
 
 pub fn gpu_basics(root: &Path) -> String {
     let md = std::fs::read_to_string(root.join("skills/training-fast-anything/GLOSSARY.md")).unwrap_or_default();

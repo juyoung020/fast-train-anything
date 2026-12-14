@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use tfa::contract_check::{check, render, technique_ids, Problem};
+use tfa::contract_check::{check, render, technique_ids, well_formed, Problem};
 use tfa::contract_types::{Contract, Event};
 use tfa::placement_types::Vocab;
 use tfa::spec_types::Spec;
@@ -14,6 +14,11 @@ fn load() -> (Contract, Spec) {
     (Contract::load(&fixture("contract.yaml")).unwrap(), Spec::load(&fixture("spec.yaml")).unwrap())
 }
 fn run(c: &Contract, s: &Spec) -> Vec<Problem> {
+    let v = Vocab::load(&root().join("ontology/cards/vocab.yaml")).unwrap();
+    let t = technique_ids(&root().join("ontology/index.json"), Some(&root().join("ontology/TECHNIQUES.md"))).unwrap();
+    well_formed(c, Some(s), &v, &t)
+}
+fn full(c: &Contract, s: &Spec) -> Vec<Problem> {
     let v = Vocab::load(&root().join("ontology/cards/vocab.yaml")).unwrap();
     let t = technique_ids(&root().join("ontology/index.json"), Some(&root().join("ontology/TECHNIQUES.md"))).unwrap();
     check(c, Some(s), &v, &t)
@@ -31,6 +36,32 @@ fn accepts_cartpole_fixture() {
     let (c, s) = load();
     let ps = run(&c, &s);
     assert!(ps.is_empty(), "{}", render(&ps, Path::new("contract.yaml")));
+}
+
+#[test]
+fn split_step_is_a_round_trip_and_one_step_kernel_passes() {
+    let (c, s) = load();
+    let ps = full(&c, &s);
+    has(&ps, "round-trip", &["buffer=obs_buf", "observe", "policy_fwd"]);
+    assert!(ps.iter().all(|p| p.rule == "round-trip"), "{}", render(&ps, Path::new("contract.yaml")));
+    assert!(ps.iter().all(|p| p.fix.contains("grid sync")), "{}", render(&ps, Path::new("contract.yaml")));
+    let (mut c, _s) = load();
+    let step: Vec<String> = tfa::contract_check::flat_order(&c.order).into_iter().filter(|k| k != "log_copy").collect();
+    let mut fused = c.kernel("train_fwd").unwrap().clone();
+    fused.name = "train_step".into();
+    fused.module = "algo".into();
+    fused.reads = vec![];
+    fused.writes = vec![];
+    for k in c.kernels.iter().filter(|k| step.contains(&k.name)) {
+        for b in &k.reads { if !fused.reads.contains(b) && !k.writes.contains(b) { fused.reads.push(b.clone()); } }
+        for b in &k.writes { if !fused.writes.contains(b) { fused.writes.push(b.clone()); } }
+    }
+    fused.reads.retain(|b| !fused.writes.contains(b));
+    fused.rng = c.kernels.iter().filter(|k| step.contains(&k.name)).flat_map(|k| k.rng.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    c.kernels.retain(|k| !step.contains(&k.name) || k.name == "log_copy");
+    c.kernels.push(fused);
+    c.order = vec![tfa::contract_types::Step::Kernel("train_step".into()), tfa::contract_types::Step::Kernel("log_copy".into())];
+    assert!(tfa::contract_check::round_trips(&c).is_empty(), "{}", render(&tfa::contract_check::round_trips(&c), Path::new("contract.yaml")));
 }
 
 #[test]
@@ -125,7 +156,9 @@ fn cli_output_is_r8() {
     assert!(out.contains("event:") && out.contains("add events: {after: ppo_loss, before: log_copy}"), "{out}");
     std::fs::copy(fixture("contract.yaml"), dir.join("native/contract.yaml")).unwrap();
     let o = std::process::Command::new(exe).args(["--root", root().to_str().unwrap(), "--project", dir.to_str().unwrap(), "contract", "check"]).output().unwrap();
-    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stdout));
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert_eq!(o.status.code(), Some(1), "{out}");
+    assert!(out.lines().count() <= 10 && out.contains("round-trip:"), "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

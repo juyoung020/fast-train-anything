@@ -190,6 +190,32 @@ fn prof_cmd_block(cmd: &str) -> Option<String> {
     None
 }
 
+const TIMING: &[&str] = &["cudaEventRecord", "cudaEventElapsedTime", "clock64(", "globaltimer", "QueryPerformanceCounter", "std::chrono", "Instant::now", "perf_counter", "time.time(", "timeit", "process_time"];
+const RESOURCES_CMD: &[&str] = &["-xptxas", "--resource-usage", "cuobjdump", "nvdisasm", "-res-usage", "--ptxas-options"];
+
+pub fn self_measure_block(text: &str) -> Option<String> {
+    let hit = TIMING.iter().find(|t| text.contains(*t))?;
+    Some(format!("blocked: `{hit}` is hand-made timing. The harness measures every build: step and per-kernel us/step in .tfa/gap.json, time per phase inside a kernel from the contract's `phases:` (gap.json kernels[].phases), one kernel on recorded cases with `tfa kbench <kernel>`; the latest numbers are under ## Measured in your prompt"))
+}
+
+pub fn core_part_block(text: &str) -> Option<String> {
+    let lower = text.to_lowercase();
+    let part = if ["0xd2511f53", "0xcd9e8d57", "curand_init", "curand_uniform", "curandstate"].iter().any(|t| lower.contains(t)) {
+        "philox (philox4x32, fta_u01, fta_rng_call: the counter-based stream verification injects into)"
+    } else if text.lines().any(|l| (l.contains("__shfl_xor_sync") || l.contains("__shfl_down_sync")) && (l.contains("+=") || l.contains("+ __shfl") || l.contains("fmaxf"))) {
+        "reduce (warp_reduce, block_reduce with FTA_SUM / FTA_ABSMAX)"
+    } else {
+        return None;
+    };
+    Some(format!("blocked: this re-implements the fta-core part {part}. Include it from fta-core (kernels/*.cuh) and call it; when it lacks what you need (another dtype, several values in one pass), ask for the change with `tfa contract request` instead of a private copy"))
+}
+
+pub fn self_measure_cmd_block(cmd: &str) -> Option<String> {
+    let c = cmd.to_lowercase();
+    let hit = RESOURCES_CMD.iter().find(|t| c.contains(*t))?;
+    Some(format!("blocked: `{hit}` re-measures compiler resources by hand. `tfa native resources` writes registers, shared memory, stack and spills per kernel to .tfa/native/resources.json; the harness runs it after every build and the numbers are under ## Measured in your prompt"))
+}
+
 pub fn pre_tool_use(input: &Value, role: &str, reference: Option<&Path>) -> Option<String> {
     let cwd = cwd_of(input);
     let project = project_of(&cwd)?;
@@ -203,7 +229,14 @@ pub fn pre_tool_use(input: &Value, role: &str, reference: Option<&Path>) -> Opti
         ["file_path", "notebook_path", "path"].iter().filter_map(|k| ti[*k].as_str()).map(|s| norm(Path::new(s), &cwd)).collect()
     };
     if EDIT_TOOLS.contains(&tool) {
-        return paths().iter().find_map(|p| edit_block(p, &project, reference, role));
+        if let Some(r) = paths().iter().find_map(|p| edit_block(p, &project, reference, role)) {
+            return Some(r);
+        }
+        if !role.is_empty() {
+            let text = [ti["content"].as_str(), ti["new_string"].as_str()].into_iter().flatten().collect::<Vec<_>>().join("\n");
+            return self_measure_block(&text).or_else(|| core_part_block(&text));
+        }
+        return None;
     }
     if !role.is_empty() {
         if READ_TOOLS.contains(&tool) {
@@ -217,7 +250,7 @@ pub fn pre_tool_use(input: &Value, role: &str, reference: Option<&Path>) -> Opti
         }
         if tool == "Bash" {
             let cmd = ti["command"].as_str().unwrap_or("");
-            if let Some(r) = prof_cmd_block(cmd).or_else(|| answer_key_block(&cmd.replace('\\', "/"))) {
+            if let Some(r) = prof_cmd_block(cmd).or_else(|| self_measure_cmd_block(cmd)).or_else(|| answer_key_block(&cmd.replace('\\', "/"))) {
                 return Some(r);
             }
         }
