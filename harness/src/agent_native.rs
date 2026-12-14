@@ -488,6 +488,27 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         Ok((o.status.success(), errs.join("\n")))
     }
 
+    fn spill_gate(&mut self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        if self.a.cpu {
+            return out;
+        }
+        let root = self.env.plugin_root().ok();
+        let Ok(res) = crate::ptxas::measure(&self.env.project, root.as_deref(), crate::ptxas::sol_sm(&self.env.project)) else { return out };
+        let Ok(c) = self.contract() else { return out };
+        let slots = self.slot_modules();
+        for k in &c.kernels {
+            let Some(r) = res.get(&k.name) else { continue };
+            if r.spill_store_bytes + r.spill_load_bytes > 0 && slots.contains(&k.module) {
+                out.entry(k.module.clone()).or_insert_with(String::new).push_str(&format!(
+                    "kernel {} spills registers to local memory ({} B stored, {} B loaded per thread at {} registers, local working set {} B; ptxas, before any measurement). Local memory lives in global DRAM (B3, P5): keep per-thread arrays small with constant indices under #pragma unroll, move data the block reuses to shared memory, and bring the spill to 0 B.\n",
+                    k.name, r.spill_store_bytes, r.spill_load_bytes, r.regs, r.local_bytes()));
+            }
+        }
+        self.event(json!({"spill_gate": out.keys().collect::<Vec<_>>()}));
+        out
+    }
+
     fn static_work(&mut self) -> Res {
         if self.a.cpu {
             return Ok(());
@@ -954,6 +975,16 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                     self.repairs(owners, cycles)?;
                 }
                 continue;
+            }
+            if fix_cycles < max && self.state["agents_unavailable"].is_null() {
+                let spills = self.spill_gate();
+                if !spills.is_empty() {
+                    fix_cycles += 1;
+                    let cycles = fix_cycles + speed_cycles;
+                    self.stage("repair")?;
+                    self.repairs(spills, cycles)?;
+                    continue;
+                }
             }
             let st = self.verify()?;
             if !st.all_pass() || st.modules.is_empty() {
