@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+## [0.12.5] - 2026-12-14
+
+### Changed
+- 첫 설계는 이상 하한에 닿는 골격(한 스텝 = 커널 하나, 데이터는 칩 안)에서 시작하고, 나쁜 후보부터 늘어놓고 비교하지 않음
+
 ## [0.12.4] - 2026-12-14
 
 ### Added
@@ -311,7 +316,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.4...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.5...HEAD
+[0.12.5]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.4...v0.12.5
 [0.12.4]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.3...v0.12.4
 [0.12.3]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.1...v0.12.2

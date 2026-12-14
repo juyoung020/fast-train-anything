@@ -930,11 +930,11 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         } else if !cok {
             let task = "Write native/contract.yaml for a new, fast native program computing what .tfa/baseline/spec.yaml records. \
                 Include an L3 statistics buffer (`truth: l3/<name>` for every name in .tfa/baseline/truth/l3.safetensors, with a count buffer `<buffer>_n`) so L3 can be verified, and a `setup:` list plus `truth:`/`init:` for every persistent buffer so training starts from the reference's initial state (see contract.md, rule initial-state). \
-                Design it new for this hardware and the lower bounds in .tfa/sol.json; the contract shape is in skills/training-fast-anything/contract-shape.md (one kernel per reference function is a smell). \
+                Design it new for this hardware and the lower bounds in .tfa/sol.json; the contract shape is in skills/training-fast-anything/contract-shape.md (kernels follow the step's data on chip, not the reference's functions). \
                 Write SPEC.md's glossary, design and claims with steps. The flow runs `tfa native new`, `tfa sol` and the measurement.".to_string()
                 + &self.first_target().map(|(x, t, what)| format!(" \
                 Target: the first measured build is at least {x:.0}x {what}, a step of at most {t:.1} us, and later rounds only polish it, so the skeleton is chosen here with headroom. \
-                Before writing the contract, estimate each candidate skeleton's step from the numbers in .tfa/sol.json: per kernel the larger of bytes over bandwidth, flops over peak, and span (B11) times the measured op latencies in `ideal.op_latency_ns`, plus barriers and launches; keep the skeleton whose estimate sits nearest the ideal bound and well under the target, and write the estimate per kernel with its arithmetic in SPEC.md. \
+                The design starts at the ideal bound: the first skeleton is the one that reaches it, the whole step in one kernel with its data in registers and shared memory (B1-B11), and every later choice improves that skeleton. Before writing the contract, estimate its step from the numbers in .tfa/sol.json: per kernel the larger of bytes over bandwidth, flops over peak, and span (B11) times the measured op latencies in `ideal.op_latency_ns`, plus barriers and launches; shorten the span until the estimate sits near the ideal bound and well under the target, and write the estimate per kernel with its arithmetic in SPEC.md. \
                 Design from the reference and this hardware: a design from another project is a source of ideas, never the starting skeleton.")).unwrap_or_default();
             if !self.plan("plan", task)? {
                 self.save()?;
