@@ -5,7 +5,7 @@ use crate::util::Res;
 use serde_json::json;
 use std::path::Path;
 
-const SECTIONS: &[&str] = &["Glossary", "Blocking unknowns", "Design", "Kernel slots", "Change requests", "Measurements"];
+const SECTIONS: &[&str] = &["Glossary", "Blocking unknowns", "Design", "Kernel slots", "Change requests", "Measurements", "Rounds"];
 
 fn write_new(p: &Path, s: &str, made: &mut Vec<String>, project: &Path) -> Res {
     if p.exists() {

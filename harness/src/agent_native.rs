@@ -199,8 +199,8 @@ impl<'a> Flow<'a> {
                     Design once: write every slot from the spec, the recorded truth and the bounds; the harness builds and checks L1, verifies and measures.\n"));
             } else {
                 s.push_str(&format!("Your module: {m}. Work only in your current directory (your worktree of the native repo); edit only files your module owns.\n\
-                Check yourself with exactly this command: tfa --project \"{}\" verify --layers L1 --fast --module {m} --run \"{w}/{}\" --in-dir \"{w}/verify_in\" --out-dir \"{w}/verify_out\" --status \"{w}/status.json\" --out \"{w}/verify.json\" (all paths absolute, because tfa resolves relative paths against the project, not this dir). Time a kernel of your build with exactly: tfa --project \"{}\" kbench <kernel> --run \"{w}/{}\" --in-dir \"{w}/kbench_in\" --out \"{w}/kbench.json\"; see its registers, spills, stack and shared memory with: tfa --project \"{}\" native resources --dir \"{w}\"; measure after every change and keep going while it gets faster. GPU runs serialize themselves.\n",
-                project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, project.display(), w = std::path::absolute(self.wt(m)).unwrap_or(self.wt(m)).display()));
+                Check yourself with exactly this command: tfa --project \"{}\" verify --layers L1 --fast --module {m} --run \"{w}/{}\" --in-dir \"{w}/verify_in\" --out-dir \"{w}/verify_out\" --status \"{w}/status.json\" --out \"{w}/verify.json\" (all paths absolute, because tfa resolves relative paths against the project, not this dir). Time a kernel of your build with exactly: tfa --project \"{}\" kbench <kernel> --run \"{w}/{}\" --in-dir \"{w}/kbench_in\" --out \"{w}/kbench.json\"; see its registers, spills, stack and shared memory with: tfa --project \"{}\" native resources --dir \"{w}\"; measure after every change and keep going while it gets faster. GPU runs serialize themselves. Before you finish, add your round to SPEC.md ## Rounds ({}): what you changed and what you tried and dropped, each with its kbench time; read the earlier entries first, build on kept rounds and do not retake a direction a reverted round took.\n",
+                project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, project.display(), project.join(paths::SPEC_DOC).display(), w = std::path::absolute(self.wt(m)).unwrap_or(self.wt(m)).display()));
             }
         }
         s.push_str(&measured_context(&self.env.project));
@@ -847,36 +847,31 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         speed_cycles >= self.a.speed_repairs.unwrap_or(usize::MAX) || speed_cycles - best_cycle >= PLATEAU_ROUNDS
     }
 
-    fn record_tried(&mut self, head: &str) {
-        let mut reports = vec![];
-        for e in self.state["events"].as_array().cloned().unwrap_or_default().iter().rev() {
-            if e.get("gap").is_some() && !reports.is_empty() || e.get("tried").is_some() {
-                break;
+    fn record_round(&mut self, line: &str) {
+        let path = self.p(paths::SPEC_DOC);
+        let mut t = std::fs::read_to_string(&path).unwrap_or_default();
+        let entry = format!("- {line}\n");
+        match t.find("\n## Rounds") {
+            Some(h) => {
+                let body = h + "\n## Rounds".len();
+                let end = t[body..].find("\n## ").map(|e| body + e + 1).unwrap_or(t.len());
+                let at = if t[..end].ends_with("\n\n") { end - 1 } else { end };
+                let pre = if t[..at].ends_with('\n') { "" } else { "\n" };
+                t.insert_str(at, &format!("{pre}{entry}"));
             }
-            if e["agent"]["role"] == "repair" {
-                if let Some(t) = e["agent"]["log"].as_str().and_then(|l| std::fs::read_to_string(l).ok()) {
-                    let t = t.trim();
-                    let cut = t.char_indices().rev().nth(TRIED_REPORT_CHARS).map(|(i, _)| i).unwrap_or(0);
-                    reports.push(format!("{} ({}):\n{}", e["agent"]["key"].as_str().unwrap_or(""), e["agent"]["log"].as_str().unwrap_or(""), &t[cut..]));
-                }
-            }
+            None => t = format!("{}\n\n## Rounds\n\n{entry}", t.trim_end()),
         }
-        reports.reverse();
-        let entry = format!("## {head}\n{}\n\n", reports.join("\n\n"));
-        let path = self.p(TRIED);
-        let mut all = std::fs::read_to_string(&path).unwrap_or_default();
-        all += &entry;
-        let _ = std::fs::write(&path, all);
-        self.event(json!({"tried": head}));
+        let _ = std::fs::write(&path, t);
+        self.event(json!({"round_record": line}));
     }
 
-    fn tried_text(&self) -> String {
-        let t = std::fs::read_to_string(self.p(TRIED)).unwrap_or_default();
-        if t.is_empty() {
-            return t;
-        }
-        let cut = t.char_indices().rev().nth(TRIED_PROMPT_CHARS).map(|(i, _)| i).unwrap_or(0);
-        format!("\nEvery earlier round, its result and what its repair changed ({TRIED}); build on the kept ones and do not take a reverted direction again:\n{}", &t[cut..])
+    fn rounds_text(&self) -> String {
+        let t = std::fs::read_to_string(self.p(paths::SPEC_DOC)).unwrap_or_default();
+        let Some(h) = t.find("\n## Rounds") else { return String::new() };
+        let body = &t[h + 1..];
+        let sec = body[3..].find("\n## ").map(|e| &body[..e + 3]).unwrap_or(body);
+        let cut = sec.char_indices().rev().nth(ROUNDS_PROMPT_CHARS).map(|(i, _)| i).unwrap_or(0);
+        format!("\nSPEC.md {}", &sec[cut..])
     }
 
     fn back_to_best(&mut self, best: &Option<(usize, f64, String)>, best_cycle: usize, fix_cycles: &mut usize, speed_cycles: &mut usize, note: &mut Option<String>, why: &str) -> bool {
@@ -884,7 +879,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         if self.loop_done(*speed_cycles, best_cycle) || !self.state["agents_unavailable"].is_null() {
             return false;
         }
-        self.record_tried(&format!("Round failed: {why}; reverted to round {r}"));
+        self.record_round(&format!("Round result: failed ({why}), reverted to round {r}"));
         self.restore(r, &commit);
         self.event(json!({"back_to_best": r, "why": why}));
         *note = Some(format!("The previous round's change was reverted to the best verified build (round {r}) because {why} after the repair budget; take a different route."));
@@ -1071,7 +1066,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 Err(e) => self.event(json!({"gap_error": e})),
             }
             let kept = best.as_ref().map(|b| s.env_steps_per_s > b.1 * 1.02).unwrap_or(true);
-            self.record_tried(&format!("Round {round}: {:.1} us/step, {}", s.step_median_us, if kept { "kept as the new best" } else { "reverted (not 2% faster than the best)" }));
+            self.record_round(&format!("Round {round} result: {:.1} us/step, {}", s.step_median_us, if kept { "kept as the new best" } else { "reverted (not 2% faster than the best)" }));
             if kept {
                 best = Some((round, s.env_steps_per_s, commit.clone()));
                 best_cycle = speed_cycles;
@@ -1218,8 +1213,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 }
             }
             self.event(json!({"route": {"slot": items.keys().collect::<Vec<_>>(), "structural": structural.len()}}));
-            let tried = self.tried_text();
-            let items = items.into_iter().map(|(m, v)| (m, v + &tried)).collect();
+            let rounds = self.rounds_text();
+            let items = items.into_iter().map(|(m, v)| (m, v + &rounds)).collect();
             self.speed_repairs(items, cycles)?;
         }
         if let Some((r, _, commit)) = best.clone() {
@@ -1341,9 +1336,7 @@ pub const DESIGN_START: &str = " The design starts at the ideal bound: the first
 pub const FIRST_TARGET_X_CPU: f64 = 110.0;
 pub const PLAIN_RUNS: usize = 3;
 pub const PLATEAU_ROUNDS: usize = 3;
-pub const TRIED: &str = ".tfa/tried.md";
-pub const TRIED_REPORT_CHARS: usize = 2500;
-pub const TRIED_PROMPT_CHARS: usize = 12000;
+pub const ROUNDS_PROMPT_CHARS: usize = 12000;
 pub const FIRST_TARGET_X_TORCH: f64 = 10.0;
 
 pub fn gpu_basics(root: &Path) -> String {

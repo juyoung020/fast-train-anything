@@ -344,7 +344,7 @@ pub fn replace_section(md: &str, name: &str, body: &str) -> String {
     v.join("\n") + "\n"
 }
 
-pub const SPEC_SKELETON: &str = "# SPEC\n\nThe design record of this project: what the native program computes and why it is built this way. Code carries no comments: every reason lives here.\nState only what is true now: replace or delete text that stopped being true (git keeps history).\n\n## Glossary\n\n## Blocking unknowns\n\n## Design\n\n## Kernel slots\n\n## Change requests\n\n## Measurements\n";
+pub const SPEC_SKELETON: &str = "# SPEC\n\nThe design record of this project: what the native program computes and why it is built this way. Code carries no comments: every reason lives here.\nState only what is true now: replace or delete text that stopped being true (git keeps history).\n\n## Glossary\n\n## Blocking unknowns\n\n## Design\n\n## Kernel slots\n\n## Change requests\n\n## Measurements\n\n## Rounds\n\nOne entry per repair round, oldest first: the repair writes what it changed and what it tried and dropped (with its kbench time); the harness adds the measured result line.\n";
 
 pub fn project_problems(project: &Path, root: Option<&Path>) -> Vec<Problem> {
     let fta = root.map(fta_glossary).unwrap_or_default();
