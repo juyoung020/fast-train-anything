@@ -1076,12 +1076,12 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             } else if let Some(b) = best.clone() {
                 let phases = |r: usize| -> BTreeMap<String, f64> {
                     let g: J = load(&self.p(&format!(".tfa/final/rounds/r{r}/gap.json"))).unwrap_or(J::Null);
-                    g["kernels"].as_array().into_iter().flatten().flat_map(|k| k["phases"].as_array().cloned().unwrap_or_default().into_iter().filter_map(move |p| Some((format!("{}/{}", k["kernel"].as_str().unwrap_or(""), p["phase"].as_str()?), p["mean_us"].as_f64()?)))).collect()
+                    g["kernels"].as_array().into_iter().flatten().flat_map(|k| k["phases"].as_array().cloned().unwrap_or_default().into_iter().filter_map(move |p| Some((format!("{}/{}", k["kernel"].as_str().unwrap_or(""), p["phase"].as_str()?), p["us_per_step"].as_f64()?)))).collect()
                 };
                 let (now, was) = (phases(round), phases(b.0));
                 let mut diff: Vec<(String, f64, f64)> = now.iter().filter_map(|(k, v)| was.get(k).map(|w| (k.clone(), *w, *v))).collect();
                 diff.sort_by(|x, y| (y.2 - y.1).total_cmp(&(x.2 - x.1)));
-                let lines: Vec<String> = diff.iter().map(|(k, w, v)| format!("  {k}: {w:.2} -> {v:.2} us per pass")).collect();
+                let lines: Vec<String> = diff.iter().map(|(k, w, v)| format!("  {k}: {w:.1} -> {v:.1} us/step")).collect();
                 let by_phase = if lines.is_empty() { String::new() } else { format!(" Phase times, best round -> this round (.tfa/final/rounds/r{round}/gap.json):\n{}", lines.join("\n")) };
                 reverted = Some(format!("Round {round} ({:.0} env-steps/s) was not faster than the best verified build (round {}, {:.0} env-steps/s) and was reverted; do not repeat that change.{by_phase}", s.env_steps_per_s, b.0, b.1));
                 self.restore(b.0, &b.2);
@@ -1325,7 +1325,7 @@ pub fn measured_context(project: &Path) -> String {
             parts.push(format!("{} us/step, bound {} us, grid {}x{}, waves {}, occupancy {}%, local {} B moved, bank conflicts {}, dram ratio {} (.tfa/gap.json)",
                 f(&k["measured_us_per_step"]), f(&k["bound_us"]), f(&st["grid_blocks"]), f(&st["block_threads"]), f(&st["waves"]), f(&st["achieved_occupancy_pct"]), f(&st["local_bytes"]), f(&st["shared_bank_conflicts"]), f(&k["dram_ratio"])));
             for ph in k["phases"].as_array().into_iter().flatten() {
-                parts.push(format!("phase {} {} us", ph["phase"].as_str().unwrap_or("-"), f(&ph["mean_us"])));
+                parts.push(format!("phase {} {} us/step", ph["phase"].as_str().unwrap_or("-"), f(&ph["us_per_step"])));
             }
         }
         if !parts.is_empty() {
@@ -1335,7 +1335,7 @@ pub fn measured_context(project: &Path) -> String {
     s
 }
 
-pub const DESIGN_START: &str = " The design starts at the ideal bound: the first skeleton is the one that reaches it, the whole step in one kernel with its data in registers and shared memory and every thread of the block busy in every phase (B1-B11), and every later choice improves that skeleton. Before writing the contract, estimate its step from the latencies under ## Measured (.tfa/sol.json latency.probe) and the bounds in .tfa/sol.json: per kernel the larger of bytes over bandwidth, flops over peak, and span (B11) times the measured op latencies, plus barriers and launches; shorten the span until the estimate sits near the ideal bound and well under the target, and write the estimate per kernel with its arithmetic in SPEC.md as a step that reads those files. Design from the reference and this hardware: a design from another project is a source of ideas, never the starting skeleton.";
+pub const DESIGN_START: &str = " The design starts at the ideal bound: the first skeleton is the one that reaches it, the whole step in one kernel with its data in registers and shared memory and every thread of the block busy in every phase (B1-B12), and every later choice improves that skeleton. Before writing the contract, estimate its step from the latencies under ## Measured (.tfa/sol.json latency.probe) and the bounds in .tfa/sol.json: per kernel the larger of bytes over bandwidth, flops over peak, and span (B11) times the measured op latencies, plus barriers and launches; shorten the span until the estimate sits near the ideal bound and well under the target, and write the estimate per kernel with its arithmetic in SPEC.md as a step that reads those files. Design from the reference and this hardware: a design from another project is a source of ideas, never the starting skeleton.";
 
 pub const FIRST_TARGET_X_CPU: f64 = 110.0;
 pub const FIRST_TARGET_X_TORCH: f64 = 10.0;

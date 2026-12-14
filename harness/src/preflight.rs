@@ -818,9 +818,9 @@ fn m1_idle_from_fta_prof(c: &Ctx) -> Res<V> {
 fn m1_phase_times(c: &Ctx) -> Res<V> {
     let (g, _) = judge_case(c, "m1_phase_times", &rd(&c.fx.join("cases/m1_phase_times/summary.json")), 700.0)?;
     let row = g["kernels"].as_array().and_then(|a| a.iter().find(|r| r["kernel"] == "sim_step")).cloned().unwrap_or(J::Null);
-    let ph: Vec<String> = row["phases"].as_array().into_iter().flatten().map(|p| format!("{} {}", p["phase"].as_str().unwrap_or(""), p["mean_us"])).collect();
-    let msg = format!("sim_step phases {ph:?}");
-    Ok(if ph.len() == 2 && crate::gap::why_slow(&row).contains("integrate") { V::Pass(msg) } else { V::Fail(msg) })
+    let ph: Vec<String> = row["phases"].as_array().into_iter().flatten().map(|p| format!("{} {}", p["phase"].as_str().unwrap_or(""), p["us_per_step"])).collect();
+    let msg = format!("sim_step time map {ph:?}");
+    Ok(if ph.len() == 3 && ph[2].starts_with(crate::gap::OUTSIDE_PHASES) && crate::gap::why_slow(&row).contains("integrate") { V::Pass(msg) } else { V::Fail(msg) })
 }
 
 fn m1_phase_skeleton(c: &Ctx) -> Res<V> {

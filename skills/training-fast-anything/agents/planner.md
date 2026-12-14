@@ -14,7 +14,7 @@ You write two things: `native/contract.yaml` and the project's `SPEC.md` (glossa
 - GPU optimization order: P2, P3, P4, P6 (`../GLOSSARY.md` `## GPU optimization order`).
 
 ## Start at the ideal bound
-Speed comes from the design. The first skeleton is the whole step in one kernel: data in registers and shared memory, every thread of the block busy in every phase, dependencies across blocks met at a grid sync inside the kernel (B1-B11). Estimate its step from the latencies under `## Measured` and the bounds `tfa sol` writes (span times the measured op latencies, plus barriers), shorten the span until the estimate sits near the ideal bound, then write the design into the kernel's `doc:` as `design: <choice>; predicted <µs>/step` so the worker implements it once. Rules the model encodes:
+Speed comes from the design. The first skeleton is the whole step in one kernel: data in registers and shared memory, every thread of the block busy in every phase, dependencies across blocks met at a grid sync inside the kernel (B1-B12). Estimate its step from the latencies under `## Measured` and the bounds `tfa sol` writes (span times the measured op latencies, plus barriers), shorten the span until the estimate sits near the ideal bound, then write the design into the kernel's `doc:` as `design: <choice>; predicted <µs>/step` so the worker implements it once. Rules the model encodes:
 - the whole iteration is one CUDA Graph with host syncs and pageable copies outside the step;
 - a loop over steps lives inside the kernel as `loop: <dim>`; a site drawn once per launch is listed under `rng_once`;
 - reductions are block-partial + fixed-order combine, from fta-core parts;

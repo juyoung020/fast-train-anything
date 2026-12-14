@@ -122,9 +122,24 @@ pub fn loop_transfer_bytes(events: &[J]) -> Option<f64> {
     Some(bytes / LOOP_WINDOW)
 }
 
+pub const OUTSIDE_PHASES: &str = "outside phases";
+
+pub fn time_map(phases: &[J], kernel_us: f64) -> Vec<J> {
+    let mut v: Vec<J> = phases.iter().map(|p| {
+        let mut p = p.clone();
+        p["us_per_step"] = json!(p["pct_of_kernel"].as_f64().unwrap_or(0.0) / 100.0 * kernel_us);
+        p
+    }).collect();
+    v.sort_by(|a, b| b["us_per_step"].as_f64().unwrap_or(0.0).total_cmp(&a["us_per_step"].as_f64().unwrap_or(0.0)));
+    let inside: f64 = v.iter().filter_map(|p| p["us_per_step"].as_f64()).sum();
+    let rest = (kernel_us - inside).max(0.0);
+    v.push(json!({"phase": OUTSIDE_PHASES, "us_per_step": rest, "pct_of_kernel": if kernel_us > 0.0 { 100.0 * rest / kernel_us } else { 0.0 }}));
+    v
+}
+
 pub fn slowest_phase(r: &J) -> Option<String> {
-    let p = r["phases"].as_array()?.iter().filter(|x| x["mean_us"].as_f64().is_some()).max_by(|a, b| a["mean_us"].as_f64().unwrap_or(0.0).total_cmp(&b["mean_us"].as_f64().unwrap_or(0.0)))?;
-    Some(format!("`{}` {:.2} us ({:.0}% of the kernel)", p["phase"].as_str().unwrap_or(""), p["mean_us"].as_f64().unwrap_or(0.0), p["pct_of_kernel"].as_f64().unwrap_or(0.0)))
+    let p = r["phases"].as_array()?.iter().filter(|x| x["phase"] != OUTSIDE_PHASES).max_by(|a, b| a["us_per_step"].as_f64().unwrap_or(0.0).total_cmp(&b["us_per_step"].as_f64().unwrap_or(0.0)))?;
+    Some(format!("`{}` {:.1} us/step ({:.0}% of the kernel)", p["phase"].as_str().unwrap_or(""), p["us_per_step"].as_f64().unwrap_or(0.0), p["pct_of_kernel"].as_f64().unwrap_or(0.0)))
 }
 
 pub fn why_slow(r: &J) -> String {
@@ -146,7 +161,7 @@ pub fn why_slow(r: &J) -> String {
     }
     if let Some(p) = r["phases"].as_array().filter(|p| !p.is_empty()) {
         v.push(format!("slowest phase {}", slowest_phase(r).unwrap_or_default()));
-        v.push(format!("phases {}", p.iter().map(|x| format!("{} {:.2} us ({:.0}%)", x["phase"].as_str().unwrap_or(""), x["mean_us"].as_f64().unwrap_or(0.0), x["pct_of_kernel"].as_f64().unwrap_or(0.0))).collect::<Vec<_>>().join(", ")));
+        v.push(format!("time map {}", p.iter().map(|x| format!("{} {:.1} us/step ({:.0}%)", x["phase"].as_str().unwrap_or(""), x["us_per_step"].as_f64().unwrap_or(0.0), x["pct_of_kernel"].as_f64().unwrap_or(0.0))).collect::<Vec<_>>().join(", ")));
     }
     if let Some(w) = r["waves"].as_f64() {
         v.push(format!("{w:.2} waves"));
@@ -281,7 +296,7 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
             "launch_floor_us": launch_us, "waves": w, "spill": spill.get(&k), "dram_pct": sr["bw_pct"], "flop_pct": sr["flops_pct"], "tensor_pct": tensor,
             "target_us": bound.max(us * 0.5).min(us),
             "dram_bytes_per_step": dram_step, "bytes_needed": needed, "dram_ratio": dram_ratio, "sectors_per_request": sectors, "warp_exec_pct": warp, "branch_eff_pct": branch,
-            "achieved_tflops": tflops.get(&k), "expected_gain_us": gain.get(&k).map(|x| x * step_us), "phases": phases.get(&k),
+            "achieved_tflops": tflops.get(&k), "expected_gain_us": gain.get(&k).map(|x| x * step_us), "phases": phases.get(&k).map(|v| time_map(v, us)),
             "techniques": tech, "structure": structure.get(&k).map(|x| x.1.clone()),
         }));
     }

@@ -2,7 +2,7 @@
 
 ## Goal
 You own the item you were given and the code it touches: leave that code simpler and faster than you found it.
-Resolve one repair item: a build error, a verify failure, or a measured gap between the end measurement and the design lower bound. For a gap, take each named kernel to its round target and toward its design bound by redesigning the body.
+Resolve one repair item: a build error, a verify failure, or a measured gap between the end measurement and the design lower bound. For a gap, take each named kernel to its round target and toward its design bound by redesigning the body: the item's time map shows where every µs of the step goes; attack the largest rows first and change as much of the kernel as that takes.
 
 GPU optimization order: P1, P2, P5, P6, P7 (`../GLOSSARY.md` `## GPU optimization order`).
 

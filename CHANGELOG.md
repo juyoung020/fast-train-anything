@@ -6,6 +6,15 @@
 
 ## [Unreleased]
 
+## [0.12.12] - 2026-12-14
+
+### Changed
+- 시간 지도: `gap.json` 단계마다 스텝당 µs와 `outside phases`(grid sync 대기 등 나머지)를 넣어 커널 시간과 합이 맞게, 가장 느린 단계·수리 항목·되돌림 비교가 모두 이 값으로(한 번 실행 시간 평균은 16번 도는 단계를 1/16로 보이게 함)
+- 수리 지시: 시간 지도의 큰 줄부터 크게 고치라고
+
+### Added
+- B12: "Be bolder. We can create something of our own. Don't be afraid to boil the ocean." (모든 플래너·워커·수리 프롬프트 앞에 들어감)
+
 ## [0.12.11] - 2026-12-14
 
 ### Changed
@@ -400,7 +409,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.11...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.12...HEAD
+[0.12.12]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.11...v0.12.12
 [0.12.11]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.10...v0.12.11
 [0.12.10]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.9...v0.12.10
 [0.12.9]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.8...v0.12.9

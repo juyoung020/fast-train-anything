@@ -36,6 +36,7 @@ One name per thing: FTA documents, contract fields, tool output and briefs use t
 - B9 Transfers and independent work overlap on streams inside the captured graph.
 - B10 One kernel per step: stages that need every block's results meet at a grid sync or cluster barrier inside the kernel, never at a kernel boundary (a global round trip).
 - B11 When the step is latency-bound, its time is the span (the longest dependency chain of stages) times the per-stage latency: shorten the span first (fewer barriers, warp-level sync over block-level, independent stages overlapped, the chain's values kept in registers).
+- B12 Be bolder. We can create something of our own. Don't be afraid to boil the ocean.
 
 ## GPU optimization order
 
