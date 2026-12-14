@@ -1350,7 +1350,7 @@ pub fn measured_context(project: &Path) -> String {
         if let Some(k) = gap["kernels"].as_array().and_then(|a| a.iter().find(|k| k["kernel"].as_str() == Some(n.as_str()))) {
             let st = &k["structure"];
             parts.push(format!("{} us/step, bound {} us, grid {}x{}, waves {}, occupancy {}%, local {} B moved, bank conflicts {}, dram ratio {} (.tfa/gap.json)",
-                f(&k["measured_us_per_step"]), f(&k["bound_us"]), f(&st["grid_blocks"]), f(&st["block_threads"]), f(&st["waves"]), f(&st["achieved_occupancy_pct"]), f(&st["local_bytes"]), f(&st["shared_bank_conflicts"]), f(&k["dram_ratio"])));
+                f(&k["measured_us_per_step"]), f(&k["bound_us"]), f(&st["grid_blocks"]), f(&st["block_threads"]), f(if st["waves"].is_null() { &k["waves"] } else { &st["waves"] }), f(&st["achieved_occupancy_pct"]), f(&st["local_bytes"]), f(&st["shared_bank_conflicts"]), f(&k["dram_ratio"])));
             for ph in k["phases"].as_array().into_iter().flatten() {
                 parts.push(format!("phase {} {} us/step", ph["phase"].as_str().unwrap_or("-"), f(&ph["us_per_step"])));
             }

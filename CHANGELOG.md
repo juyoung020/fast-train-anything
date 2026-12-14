@@ -6,6 +6,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- 카운터 패스가 없을 때 수리 지시의 grid·block·regs·smem·waves가 `-`로 비던 문제: 추적 기록의 실행 모양, 정적 자원, sol.json의 waves로 채움
+
 ## [0.12.14] - 2026-12-14
 
 ### Fixed

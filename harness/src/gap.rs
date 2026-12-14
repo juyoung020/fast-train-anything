@@ -89,6 +89,21 @@ pub fn kernel_metrics(m: &J) -> J {
     })
 }
 
+fn fill_structure_from_trace(st: &mut J, stat: &J, gpu: &[J], name: &str) {
+    let launch = gpu.iter().find_map(|e| e["kind"]["Kernel"].as_object().filter(|k| k.get("name").and_then(|n| n.as_str()) == Some(name)));
+    let prod = |v: Option<&J>| v.and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_f64()).product::<f64>());
+    let mut set = |key: &str, v: Option<f64>| {
+        if st[key].is_null() {
+            if let Some(v) = v { st[key] = json!(v); }
+        }
+    };
+    set("grid_blocks", prod(launch.and_then(|k| k.get("grid"))));
+    set("block_threads", prod(launch.and_then(|k| k.get("block"))));
+    set("regs_per_thread", stat["regs"].as_f64().or(launch.and_then(|k| k.get("regs")).and_then(|v| v.as_f64())));
+    set("smem_dynamic_bytes", launch.and_then(|k| k.get("smem_dyn")).and_then(|v| v.as_f64()));
+    set("smem_static_bytes", stat["smem_static_b"].as_f64());
+}
+
 pub fn roundtrip_bytes(c: &Contract, launches: &BTreeMap<String, f64>) -> Res<BTreeMap<String, f64>> {
     let mut out = BTreeMap::new();
     for k in &c.kernels {
@@ -341,6 +356,7 @@ pub fn write(project: &Path, prof: &Path, step_us: f64, out: &Path, run_id: &str
     if let Some(k) = ses["kernels"].as_array() {
         summary["kernels_all"] = J::Array(k.iter().map(|k| {
             let mut r = kernel_metrics(&k["metrics"]);
+            fill_structure_from_trace(&mut r["structure"], &k["static_info"], ses["gpu"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), k["name"].as_str().unwrap_or(""));
             r["name"] = k["name"].clone();
             r["calls"] = k["calls"].clone();
             r["total_ns"] = k["total_ns"].clone();
@@ -537,4 +553,21 @@ fn structure_note(s: &J) -> String {
     t += &format!(", shared memory {smem:.0} B/block");
     if let Some(l) = s["local_bytes_per_thread"].as_f64().filter(|l| *l > 0.0) { t += &format!(", local memory {l:.0} B/thread"); }
     t
+}
+
+#[cfg(test)]
+mod structure_fill {
+    use super::*;
+
+    #[test]
+    fn launch_shape_comes_from_the_trace_when_counters_are_missing() {
+        let mut r = kernel_metrics(&json!({}));
+        let gpu = vec![json!({"kind": {"Kernel": {"name": "k(int)", "grid": [64, 1, 1], "block": [512, 1, 1], "smem_dyn": 0, "regs": 128}}})];
+        fill_structure_from_trace(&mut r["structure"], &json!({"regs": 128, "smem_static_b": 1792}), &gpu, "k(int)");
+        let st = &r["structure"];
+        assert_eq!(st["grid_blocks"], json!(64.0));
+        assert_eq!(st["block_threads"], json!(512.0));
+        assert_eq!(st["regs_per_thread"], json!(128.0));
+        assert_eq!(st["smem_static_bytes"], json!(1792.0));
+    }
 }
