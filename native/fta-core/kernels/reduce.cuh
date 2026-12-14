@@ -17,9 +17,10 @@ FTA_D float fta_term(int op, float x, float y) {
     }
 }
 
+template <int W = 32>
 FTA_D float warp_reduce(float v, int op = FTA_SUM) {
 #pragma unroll
-    for (int o = 16; o > 0; o >>= 1) v = fta_combine(op, v, __shfl_xor_sync(0xffffffffu, v, o));
+    for (int o = W / 2; o > 0; o >>= 1) v = fta_combine(op, v, __shfl_xor_sync(0xffffffffu, v, o));
     return v;
 }
 

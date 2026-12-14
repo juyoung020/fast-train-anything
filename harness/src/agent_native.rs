@@ -304,6 +304,16 @@ impl<'a> Flow<'a> {
         Ok(None)
     }
 
+    fn domain_note(&self) -> String {
+        let spec = std::fs::read_to_string(self.p(".tfa/baseline/spec.yaml")).unwrap_or_default();
+        let sim = spec.contains("role: sim_state");
+        let rl = sim && spec.lines().any(|l| l.strip_prefix("algo_guess:").is_some_and(|v| !v.trim().is_empty() && v.trim() != "null"));
+        let f = if rl { "rl-env.md" } else if sim { "sim.md" } else { return String::new() };
+        std::fs::read_to_string(self.root.join("skills/training-fast-anything/domains").join(f))
+            .map(|t| format!("\n\nDomain rules (skills/training-fast-anything/domains/{f}); the design follows them:\n{}", t.trim()))
+            .unwrap_or_default()
+    }
+
     fn first_target(&self) -> Option<(f64, f64, &'static str)> {
         let speed: J = load(&self.p(".tfa/baseline/speed.json")).ok()?;
         speed["env_steps_per_s"].as_f64().filter(|x| *x > 0.0)?;
@@ -905,7 +915,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 Design it new for this hardware and the lower bounds in .tfa/sol.json; the contract shape is in skills/training-fast-anything/contract-shape.md (kernels follow the step's data on chip, not the reference's functions). \
                 Write SPEC.md's glossary, design and claims with steps. The flow runs `tfa native new`, `tfa sol` and the measurement.".to_string()
                 + DESIGN_START
-                + &self.first_target().map(|(x, t, what)| format!(" Target: the first measured build is at least {x:.0}x {what}, a step of at most {t:.1} us, and later rounds only polish it, so the skeleton is chosen here with headroom.")).unwrap_or_default();
+                + &self.first_target().map(|(x, t, what)| format!(" Target: the first measured build is at least {x:.0}x {what}, a step of at most {t:.1} us, and later rounds only polish it, so the skeleton is chosen here with headroom.")).unwrap_or_default()
+                + &self.domain_note();
             if !self.plan("plan", task)? {
                 self.save()?;
                 return Ok(Outcome::fail("planner: contract check never passed", "see .tfa/flow.json and tfa contract check"));
@@ -1326,7 +1337,7 @@ pub fn measured_context(project: &Path) -> String {
 
 pub const DESIGN_START: &str = " The design starts at the ideal bound: the first skeleton is the one that reaches it, the whole step in one kernel with its data in registers and shared memory and every thread of the block busy in every phase (B1-B11), and every later choice improves that skeleton. Before writing the contract, estimate its step from the latencies under ## Measured (.tfa/sol.json latency.probe) and the bounds in .tfa/sol.json: per kernel the larger of bytes over bandwidth, flops over peak, and span (B11) times the measured op latencies, plus barriers and launches; shorten the span until the estimate sits near the ideal bound and well under the target, and write the estimate per kernel with its arithmetic in SPEC.md as a step that reads those files. Design from the reference and this hardware: a design from another project is a source of ideas, never the starting skeleton.";
 
-pub const FIRST_TARGET_X_CPU: f64 = 100.0;
+pub const FIRST_TARGET_X_CPU: f64 = 110.0;
 pub const FIRST_TARGET_X_TORCH: f64 = 10.0;
 
 pub fn gpu_basics(root: &Path) -> String {

@@ -208,7 +208,7 @@ pub fn core_part_block(text: &str) -> Option<String> {
     let part = if ["0xd2511f53", "0xcd9e8d57", "curand_init", "curand_uniform", "curandstate"].iter().any(|t| lower.contains(t)) {
         "philox (philox4x32, fta_u01, fta_rng_call: the counter-based stream verification injects into)"
     } else if (text.contains("__shfl_xor_sync") || text.contains("__shfl_down_sync")) && (text.lines().any(|l| (l.contains("__shfl_xor_sync") || l.contains("__shfl_down_sync")) && (l.contains("+=") || l.contains("+ __shfl") || l.contains("fmaxf") || l.contains("__fadd"))) || [">>= 1", "/= 2", "<<= 1", "*= 2"].iter().any(|t| text.contains(t))) {
-        "reduce (warp_reduce, block_reduce with FTA_SUM / FTA_ABSMAX)"
+        "reduce (warp_reduce<W> over groups of W lanes, W = 2..32, block_reduce with FTA_SUM / FTA_ABSMAX)"
     } else {
         return None;
     };

@@ -9,6 +9,11 @@ First-design rules (each measured on CartPole PPO: 74x to 110x over the CPU refe
 - Reductions over parameters (gradient norm, loss sums): each owning block writes a partial sum; every block then reads the partials, never the whole row.
 - 0 bytes of register spill in every kernel; split per-thread work before adding registers.
 - Fewer grid syncs is not a goal in itself: an extra sync (~0.5 us) beats doubling L2 reads. Estimate both before choosing.
+- The rollout chain holds the actor and the physics only; the critic values for all `t_len + 1` rows run after the rollout in one pass across every SM (CartPole: -36 us).
+- Block size at most 512 threads: 1024 caps a thread at 64 registers and the megakernel spills. Per-thread weight tiles stay small (k-slices reduced with `warp_reduce<W>`), so every phase fits in registers together.
+- Every phase between two grid syncs spreads its work over all blocks and all their threads; a small tensor (last layer, biases) handled by a handful of threads makes the other SMs wait at the sync (CartPole `grad_sum`: 17 threads took 3x the other blocks).
+- Shared-memory columns with a power-of-two stride get padded at design time (CartPole minibatch 256 -> 260: -56 us).
+- f64 physics on a consumer GPU: f64 throughput is a small fraction of f32 (`fma_f64_ns` under `## Measured`); pack f64 work into few full warps instead of a few lanes of many warps, and compute what does not depend on the action before the barrier.
 
 Pitfalls:
 - `done` handling: the reference may reset before or after recording obs; L1 at the reset step catches it — check `step_fns` order in the spec.
