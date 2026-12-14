@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.12.16] - 2026-12-14
+
 ### Changed
 - 루프는 개선이 멈출 때까지: 3회차 연속 새 최고 기록(2% 이상 빠름)이 없거나 판정이 stop일 때 끝남, 고정 6회 기본값 제거(`--speed-repairs N`은 상한으로만), 끝난 이유를 `loop_end` 이벤트로 남김
 
@@ -450,7 +452,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.15...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.16...HEAD
+[0.12.16]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.15...v0.12.16
 [0.12.15]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.14...v0.12.15
 [0.12.14]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.13...v0.12.14
 [0.12.13]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.12...v0.12.13
