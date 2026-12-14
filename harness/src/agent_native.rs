@@ -390,14 +390,10 @@ impl<'a> Flow<'a> {
         Ok(false)
     }
 
-    fn native_new(&mut self, force: bool) -> Res<Outcome> {
-        let mut argv = vec!["--worktrees"];
-        if force {
-            argv.push("--force");
-        }
-        let na: NativeNewArgs = parse(&argv);
+    fn native_new(&mut self) -> Res<Outcome> {
+        let na: NativeNewArgs = parse(&["--worktrees"]);
         let o = crate::native_new::run(self.env, &na)?;
-        self.event(json!({"native_new": o.verdict, "force": force}));
+        self.event(json!({"native_new": o.verdict}));
         Ok(o)
     }
 
@@ -667,11 +663,11 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         load(&self.p(paths::AUDIT))
     }
 
-    fn workers(&mut self, modules: &[String], round: usize, why: &str) -> Res {
+    fn workers(&mut self, modules: &[String], round: usize) -> Res {
         let mut jobs = vec![];
         for m in modules {
             self.sync_wt(m)?;
-            let task = format!("Write every kernel slot of module `{m}` (contract `modules.{m}.slots`) for the full problem size: write every slot; the harness builds and checks L1.{why}");
+            let task = format!("Write every kernel slot of module `{m}` (contract `modules.{m}.slots`) for the full problem size: write every slot; the harness builds and checks L1.");
             jobs.push(Job { role: "worker", key: m.clone(), cwd: self.wt(m), prompt: self.prompt("worker", Some(m), &task), round });
         }
         self.dispatch(jobs)?;
@@ -916,7 +912,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         self.sol()?;
         self.stage("generate")?;
         if !self.native().join("Cargo.toml").exists() {
-            let o = self.native_new(false)?;
+            let o = self.native_new()?;
             if o.verdict != "pass" {
                 self.save()?;
                 return Ok(o);
@@ -929,7 +925,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             self.slot_modules().into_iter().filter(|m| bad.contains_key(m) || !st.modules.contains_key(m)).collect()
         };
         let todo: Vec<String> = todo.into_iter().filter(|m| !self.wt_has_work(m) && !self.agent_wrote(m)).collect();
-        self.workers(&todo, 0, "")?;
+        self.workers(&todo, 0)?;
 
         let mut best: Option<(usize, f64, String)> = self.state["best"]["commit"].as_str().map(|c| {
             (self.state["best"]["round"].as_u64().unwrap_or(0) as usize, self.state["best"]["env_steps_per_s"].as_f64().unwrap_or(0.0), c.to_string())
@@ -1333,18 +1329,6 @@ pub fn build_owners(errs: &str, dirs: &[(String, String)]) -> BTreeSet<String> {
     dirs.iter().filter(|(_, d)| lines.iter().any(|l| names_dir(l, &d.replace('\\', "/")))).map(|(m, _)| m.clone()).collect()
 }
 
-pub fn module_signatures(c: &crate::contract_types::Contract) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    for m in crate::codegen::slot_modules(c) {
-        let ks: Vec<J> = c.kernels.iter().filter(|k| k.module == m).map(|k| {
-            let bufs: Vec<J> = c.buffers.iter().filter(|b| k.reads.iter().chain(&k.writes).any(|r| r.split('[').next() == Some(b.name.as_str()))).map(|b| serde_json::to_value(b).unwrap_or(J::Null)).collect();
-            json!({"name": k.name, "slot": k.slot, "reads": k.reads, "writes": k.writes, "rng": k.rng, "parts": k.parts, "launch": serde_json::to_value(&k.launch).unwrap_or(J::Null), "buffers": bufs})
-        }).collect();
-        out.insert(m, crate::util::sha256(J::Array(ks).to_string().as_bytes()));
-    }
-    out
-}
-
 fn run_agent(j: &Job, seq: u64, stub: Option<&Path>, l: &Launch) -> J {
     let t0 = std::time::Instant::now();
     let (root, project) = (&l.root, &l.project);
@@ -1479,18 +1463,5 @@ mod tests {
         assert!(unavailable("Claude AI usage limit reached|1700000000", true).is_some());
         assert!(unavailable("Invalid API key · Please run /login", false).is_some());
         assert!(unavailable("error: register limit exceeded in kernel", false).is_none());
-    }
-
-    #[test]
-    fn signatures_change_only_for_touched_modules() {
-        let c = crate::contract_types::Contract::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cartpole_ppo/contract.yaml")).unwrap();
-        let a = module_signatures(&c);
-        let mut c2 = c.clone();
-        let k = c2.kernels.iter_mut().find(|k| !k.reads.is_empty()).unwrap();
-        let m = k.module.clone();
-        k.reads.pop();
-        let b = module_signatures(&c2);
-        let changed: Vec<&String> = a.keys().filter(|x| a[*x] != b[*x]).collect();
-        assert_eq!(changed, vec![&m]);
     }
 }

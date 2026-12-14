@@ -63,8 +63,8 @@ impl Decision {
                 "tfa native resources   (registers, spills)".into(),
             ],
             Decision::Repair { kernels, .. } => vec![format!("tfa card audit   (repair items for {})", kernels.join(", ")), "read expected_gain_us per kernel in .tfa/gap.json   (rank repairs by fta-prof expected gain)".into()],
-            Decision::Replan { .. } => vec!["tfa onto search \"<bottleneck>\"   (fusion, layout or algorithm options)".into(), "tfa contract check".into(), "tfa sol".into()],
-            Decision::ReturnToPlanner { kernel, .. } => vec![format!("tfa onto search \"{kernel}\"   (another algorithm from the menu)"), "tfa sol".into()],
+            Decision::Replan { .. } => vec!["tfa onto search \"<bottleneck>\"   (fusion, layout or algorithm options)".into(), "tfa kbench <kernel>".into()],
+            Decision::ReturnToPlanner { kernel, .. } => vec![format!("tfa onto search \"{kernel}\"   (another algorithm from the menu)"), format!("tfa kbench {kernel}")],
             Decision::Stop { .. } => vec!["tfa report".into()],
             Decision::Remeasure { .. } => vec!["repeat the end measurement".into()],
         }
