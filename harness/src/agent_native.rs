@@ -39,8 +39,6 @@ struct Launch {
     archs: Option<String>,
 }
 
-const MAX_REMEASURES: usize = 2;
-const SAME_FAIL_MAX: usize = 2;
 
 pub const UNAVAILABLE: [&str; 5] = ["Claude AI usage limit reached", "You've hit your", "Invalid API key", "Credit balance is too low", "cannot start claude"];
 
@@ -727,36 +725,14 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         let mut jobs = vec![];
         for (m, item) in items {
             self.sync_wt(&m)?;
-            let task = format!("Repair item for module `{m}` (round {round}):\n{item}\nThe numbers above are the harness's measurement (end-measurement deep pass stage share, disasm stall causes, ptxas spills, registers and local working set when pasted); act on them. Inputs for verify failures: {} and {}. If the cause is structural (needs a different kernel split, buffer or stream), write it to {} and stop: the planner re-splits the contract.",
-                self.abs(paths::VERIFY).display(), self.abs(paths::BISECT).display(), self.abs(&format!(".tfa/replan/{m}.md")).display());
+            let task = format!("Repair item for module `{m}` (round {round}):\n{item}\nThe numbers above are the harness's measurement (end-measurement deep pass stage share, disasm stall causes, ptxas spills, registers and local working set when pasted); act on them. Inputs for verify failures: {} and {}. The design is fixed after the first plan; every change happens here, in your module, as large as the measurement asks for.",
+                self.abs(paths::VERIFY).display(), self.abs(paths::BISECT).display());
             jobs.push(Job { role: "repair", key: m.clone(), cwd: self.wt(&m), prompt: self.prompt("repair", Some(&m), &task), round });
         }
         self.dispatch(jobs)?;
         Ok(())
     }
 
-    fn replan(&mut self, why: &str, round: usize) -> Res<bool> {
-        self.stage("replan")?;
-        let before = self.contract().map(|c| module_signatures(&c)).unwrap_or_default();
-        let task = format!("Re-split the contract (round {round}). The gap is structural, not inside one slot:\n{why}\n\
-            Change native/contract.yaml (fuse kernels, change buffers, layouts, streams, setup) so the gap closes and the step moves fewer bytes and launches fewer passes; keep kernel names that survive so their slot bodies carry over. \
-            Slot bodies of surviving kernels carry over; the flow runs `tfa native new --force`, regenerates the rest and re-verifies.{DESIGN_START}");
-        if !self.plan("replan", task)? {
-            return Ok(false);
-        }
-        self.sol()?;
-        let _ = git(&self.native(), &["checkout", "-q", "--", "status.json"]);
-        let o = self.native_new(true)?;
-        if o.verdict != "pass" {
-            return Ok(false);
-        }
-        let _ = std::fs::remove_dir_all(self.p(".tfa/replan"));
-        let after = self.contract().map(|c| module_signatures(&c)).unwrap_or_default();
-        let mods: Vec<String> = after.iter().filter(|(m, sig)| before.get(*m) != Some(sig)).map(|(m, _)| m.clone()).collect();
-        self.event(json!({"replan_redispatch": mods}));
-        self.workers(&mods, round, " The contract was re-split: slots of kernels that survived keep their bodies; new or changed kernels are empty.")?;
-        Ok(true)
-    }
 
     fn fail(&mut self, why: &str) {
         if self.state["fail"].is_null() {
@@ -873,23 +849,24 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         }
     }
 
-    fn replan_requested(&mut self, round: usize) -> Res<bool> {
-        if !self.p(".tfa/replan").exists() {
-            return Ok(true);
+
+    fn back_to_best(&mut self, best: &Option<(usize, f64, String)>, fix_cycles: &mut usize, speed_cycles: &mut usize, note: &mut Option<String>, why: &str) -> bool {
+        let Some((r, _, commit)) = best.clone() else { return false };
+        if *speed_cycles >= self.a.speed_repairs || !self.state["agents_unavailable"].is_null() {
+            return false;
         }
-        let why = std::fs::read_dir(self.p(".tfa/replan")).into_iter().flatten().flatten().map(|e| std::fs::read_to_string(e.path()).unwrap_or_default()).collect::<Vec<_>>().join("\n");
-        let _ = self.merge_all()?;
-        if !self.replan(&why, round)? {
-            self.fail("replan requested by a repair failed");
-            return Ok(false);
-        }
-        Ok(true)
+        self.restore(r, &commit);
+        self.event(json!({"back_to_best": r, "why": why}));
+        *note = Some(format!("The previous round's change was reverted to the best verified build (round {r}) because {why} after the repair budget; take a different route."));
+        *fix_cycles = 0;
+        *speed_cycles += 1;
+        true
     }
 
     fn speed_repairs(&mut self, items: BTreeMap<String, String>, round: usize) -> Res {
         self.repairs(items.clone(), round)?;
-        let idle: BTreeMap<String, String> = items.into_iter().filter(|(m, _)| !self.wt_has_work(m) && !self.p(&format!(".tfa/replan/{m}.md")).exists())
-            .map(|(m, v)| (m, format!("No change made: your worktree is unchanged after the previous session. Make the change this item asks for, or write the structural cause to the replan file.\n{v}"))).collect();
+        let idle: BTreeMap<String, String> = items.into_iter().filter(|(m, _)| !self.wt_has_work(m))
+            .map(|(m, v)| (m, format!("No change made: your worktree is unchanged after the previous session. Make the change this item asks for.\n{v}"))).collect();
         if idle.is_empty() {
             return Ok(());
         }
@@ -927,10 +904,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         let generated = self.native().join("Cargo.toml").exists();
         let (cok, ctext) = if self.p(paths::CONTRACT).exists() { self.check_contract()? } else { (false, String::new()) };
         if generated && !cok {
-            if !self.replan(&format!("`tfa contract check` fails on the existing native/contract.yaml:\n{ctext}"), 0)? {
-                self.save()?;
-                return Ok(Outcome::fail("planner: contract check never passed", "see .tfa/flow.json and tfa contract check"));
-            }
+            self.event(json!({"contract_check": crate::util::clip(&ctext, 400)}));
         } else if !cok {
             let task = "Write native/contract.yaml for a new, fast native program computing what .tfa/baseline/spec.yaml records. \
                 Include an L3 statistics buffer (`truth: l3/<name>` for every name in .tfa/baseline/truth/l3.safetensors, with a count buffer `<buffer>_n`) so L3 can be verified, and a `setup:` list plus `truth:`/`init:` for every persistent buffer so training starts from the reference's initial state (see contract.md, rule initial-state). \
@@ -968,9 +942,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         let mut verified_once = false;
         let mut fix_cycles = 0usize;
         let mut speed_cycles = 0usize;
-        let mut remeasures = 0usize;
-        let mut last_fail: Option<String> = None;
-        let mut same_fail = 0usize;
+        let mut note: Option<String> = None;
         let max = self.a.max_repairs;
         let run_id = self.state["started"].to_string();
         let mut measured_round = if best.is_some() {
@@ -982,7 +954,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let conflicts = self.merge_all()?;
             if !conflicts.is_empty() {
                 if fix_cycles >= max.max(1) || !self.state["agents_unavailable"].is_null() {
-                    self.fail("merge conflicts left unresolved");
+                    if self.back_to_best(&best, &mut fix_cycles, &mut speed_cycles, &mut note, "its merge left conflicts") { continue; }
                     break;
                 }
                 fix_cycles += 1;
@@ -993,20 +965,15 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let (built, errs) = self.build()?;
             if !built {
                 if fix_cycles >= max.max(1) || !self.state["agents_unavailable"].is_null() {
+                    if self.back_to_best(&best, &mut fix_cycles, &mut speed_cycles, &mut note, "it did not build") { continue; }
                     break;
                 }
                 fix_cycles += 1;
                 let cycles = fix_cycles + speed_cycles;
                 let dirs: Vec<(String, String)> = self.contract().map(|c| crate::codegen::slot_modules(&c).into_iter().filter_map(|m| c.modules.get(&m).map(|d| (m.clone(), d.dir.clone()))).collect()).unwrap_or_default();
-                let owners: BTreeMap<String, String> = build_owners(&errs, &dirs).into_iter().map(|m| (m, format!("cargo build --release fails:\n{errs}"))).collect();
-                if owners.is_empty() {
-                    if !self.replan(&format!("the generated project does not build:\n{errs}"), cycles)? {
-                        self.fail("replan after a build error failed");
-                        break;
-                    }
-                } else {
-                    self.repairs(owners, cycles)?;
-                }
+                let mut owners = build_owners(&errs, &dirs);
+                if owners.is_empty() { owners = self.slot_modules().into_iter().collect(); }
+                self.repairs(owners.into_iter().map(|m| (m, format!("cargo build --release fails:\n{errs}"))).collect(), cycles)?;
                 continue;
             }
             if fix_cycles < max && self.state["agents_unavailable"].is_null() {
@@ -1021,17 +988,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             }
             let st = self.verify()?;
             if !st.all_pass() || st.modules.is_empty() {
-                let vj: J = load(&self.p(paths::VERIFY)).unwrap_or(J::Null);
-                let fm = &vj["first_mismatch"];
-                let sig = fm.is_object().then(|| format!("{} {} {} step {} got {} want {}", fm["layer"], fm["case"], fm["tensor"], fm["step"], fm["got"], fm["want"]));
-                same_fail = if sig.is_some() && sig == last_fail { same_fail + 1 } else { 0 };
-                last_fail = sig.clone();
-                if same_fail >= SAME_FAIL_MAX {
-                    self.event(json!({"same_failure": sig, "rounds": same_fail}));
-                    self.fail(&format!("the same verify failure ({}) survived {same_fail} repair rounds unchanged to every digit: the harness or the truth mapping is the suspect, not the slots", sig.unwrap_or_default()));
-                    break;
-                }
                 if fix_cycles >= max || !self.state["agents_unavailable"].is_null() {
+                    if self.back_to_best(&best, &mut fix_cycles, &mut speed_cycles, &mut note, "it failed verify") { continue; }
                     break;
                 }
                 fix_cycles += 1;
@@ -1052,18 +1010,13 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                     }
                     if culprits.is_empty() && items.is_empty() {
                         let why = outside.iter().map(|m| format!("{m}: {}", bad[m].join("; "))).collect::<Vec<_>>().join("\n");
-                        if !self.replan(&format!("verify fails outside slot modules and bisect names no slot module:\n{why}"), cycles)? {
-                            self.fail("replan after a verify failure outside slot modules failed");
-                            break;
+                        for m in &slots {
+                            items.insert(m.clone(), format!("tfa verify fails outside slot modules and bisect names no slot module; the slots feed it:\n{why}"));
                         }
-                        continue;
                     }
                 }
                 self.stage("repair")?;
                 self.repairs(items, cycles)?;
-                if !self.replan_requested(cycles)? {
-                    break;
-                }
                 continue;
             }
             verified_once = true;
@@ -1074,6 +1027,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             measured_round += 1;
             let sp = self.measure(round)?;
             let Some(s) = sp else {
+                if self.back_to_best(&best, &mut fix_cycles, &mut speed_cycles, &mut note, "its end measurement failed") { continue; }
                 self.fail(&format!("end measurement of round {round} failed"));
                 break;
             };
@@ -1082,19 +1036,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let mut reverted: Option<String> = None;
             let rd = self.p(&format!(".tfa/final/rounds/r{round}"));
             match crate::gap::write(&self.env.project, &rd.join("prof"), s.step_median_us, &rd.join("gap.json"), &run_id, round) {
-                Ok(g) => {
-                    self.event(json!({"gap": {"round": round, "step_us": g["step_us"], "design_us": g["design_us"], "x_over_design": g["x_over_design"], "kernel_sum_us": g["kernel_sum_us"], "idle_us": g["idle_us"], "bound_broken": g["bound_broken"]}}));
-                    let (ks, st) = (g["kernel_sum_us"].as_f64().unwrap_or(0.0), g["step_us"].as_f64().unwrap_or(0.0));
-                    if !self.a.cpu && st > 0.0 && ks < 0.5 * st && remeasures < MAX_REMEASURES {
-                        remeasures += 1;
-                        self.event(json!({"remeasure": format!("round {round}: kernels in the contract cover {:.0}% of the {st:.1} us step; the trace lost kernel records, measuring again", 100.0 * ks / st)}));
-                        continue;
-                    }
-                    if !self.a.cpu && st > 0.0 && ks < 0.5 * st {
-                        self.fail(&format!("round {round}: kernels in the contract cover {:.0}% of the {st:.1} us step (< 50%); the measurement is unattributed", 100.0 * ks / st));
-                        break;
-                    }
-                }
+                Ok(g) => self.event(json!({"gap": {"round": round, "step_us": g["step_us"], "design_us": g["design_us"], "x_over_design": g["x_over_design"], "kernel_sum_us": g["kernel_sum_us"], "idle_us": g["idle_us"], "bound_broken": g["bound_broken"]}})),
                 Err(e) => self.event(json!({"gap_error": e})),
             }
             if best.as_ref().map(|b| s.env_steps_per_s > b.1 * 1.02).unwrap_or(true) {
@@ -1149,10 +1091,6 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 Some(_) => false,
                 None => au.verdict == AuditVerdict::Clean && gap_items.is_empty(),
             };
-            if matches!(decision, Some(Decision::Remeasure { .. })) && remeasures < MAX_REMEASURES {
-                remeasures += 1;
-                continue;
-            }
             if stop || speed_cycles >= self.a.speed_repairs || !self.state["agents_unavailable"].is_null() {
                 break;
             }
@@ -1223,29 +1161,23 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                     *e = format!("{e}\n\nHarness diagnosis (end measurement deep pass, ptxas, disasm; numbers to act on, not to re-measure):\n{text}");
                 }
             }
-            if let Some(r) = &reverted {
-                for v in items.values_mut() { *v = format!("{r}\n{v}"); }
-            }
-            self.event(json!({"route": {"slot": items.keys().collect::<Vec<_>>(), "structural": structural.len()}}));
             if !structural.is_empty() {
                 let why = crate::gap::why_slow_lines(&gap, &[]);
                 if !why.is_empty() && !structural.iter().any(|s| s.contains("- why `")) {
                     structural.push(format!("Measured by the harness:\n{why}"));
                 }
-                if let Some(r) = &reverted {
-                    structural.insert(0, r.clone());
+                let text = format!("Whole-step findings (the step's shape, not one slot; change your kernel as far as they ask):\n{}", structural.join("\n"));
+                for m in &slots {
+                    let e = items.entry(m.clone()).or_default();
+                    *e = if e.is_empty() { text.clone() } else { format!("{e}\n\n{text}") };
                 }
-                if !self.replan(&structural.join("\n"), cycles)? {
-                    self.fail("replan after the end measurement failed");
-                    break;
-                }
-                continue;
             }
+            for r in reverted.iter().chain(note.take().iter()) {
+                for v in items.values_mut() { *v = format!("{r}\n{v}"); }
+            }
+            self.event(json!({"route": {"slot": items.keys().collect::<Vec<_>>(), "structural": structural.len()}}));
             if !items.is_empty() {
                 self.speed_repairs(items, cycles)?;
-            }
-            if !self.replan_requested(cycles)? {
-                break;
             }
         }
         if let Some((r, _, commit)) = best.clone() {

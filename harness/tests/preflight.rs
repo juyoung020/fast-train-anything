@@ -42,15 +42,7 @@ fn p3_diagnose_numbers() {
     case("p3_diagnose_numbers");
 }
 
-#[test]
-fn p4_revert_consistent() {
-    case("p4_revert_consistent");
-}
 
-#[test]
-fn p4_failed_replan_ends() {
-    case("p4_failed_replan_ends");
-}
 
 #[test]
 fn p4_change_request_folded() {
@@ -88,8 +80,8 @@ fn q3_worker_request_from_worktree() {
 }
 
 #[test]
-fn q3_replan_then_measure() {
-    case("q3_replan_then_measure");
+fn q3_loop_only() {
+    case("q3_loop_only");
 }
 
 #[test]
@@ -123,8 +115,8 @@ fn b4_shared_barrier_lint() {
 }
 
 #[test]
-fn b6_replan_numbers() {
-    case("b6_replan_numbers");
+fn b6_repair_numbers() {
+    case("b6_repair_numbers");
 }
 
 #[test]
@@ -147,10 +139,6 @@ fn q5_glossary_coined_planner() {
     case("q5_glossary_coined_planner");
 }
 
-#[test]
-fn p1_same_failure_stops() {
-    case("p1_same_failure_stops");
-}
 
 #[test]
 fn every_case_has_a_test_and_fixtures() {

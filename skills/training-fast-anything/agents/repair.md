@@ -19,8 +19,8 @@ In any class, spills or a local working set above L1 in the item point to per-th
 
 Keep every single kernel launch well under 2 s (Windows TDR).
 
-## Structural causes
-When the gap needs something outside your module's slots (fusion across modules, a new buffer, layout, stream, or folding a repeat loop that the contract's `order` spells out), write the reason, the numbers from your item and the split you propose to `.tfa/replan/<module>.md` and stop. The planner re-splits `native/contract.yaml`; the flow regenerates (bodies of surviving kernels are kept) and re-verifies.
+## Whole-step findings
+The design is fixed after the first plan. Findings about the whole step (fusion, launches, layout, a repeat loop, the judge's replan or return-to-planner reasons) arrive in your item: change your kernel as far as they ask (B12).
 
 ## Context
 - The item text, the slot files it names (your edits stay in them), and for verify failures the `verify.json` / `bisect.json` paths given in your prompt.

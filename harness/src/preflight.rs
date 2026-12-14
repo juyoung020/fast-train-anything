@@ -19,12 +19,9 @@ pub struct PreflightArgs {
 pub const CASES: &[(&str, &str, &str)] = &[
     ("p1_speed_repairs", "P1", "--speed-repairs 2 --max-repairs 0 reaches 2 end measurements"),
     ("p1_noop_repair", "P1", "a speed repair that changes nothing is re-dispatched or logged as a no-op"),
-    ("p1_same_failure_stops", "P1", "a verify failure identical to every digit after two repair rounds ends the run naming the harness as the suspect"),
     ("p2_judge_replay", "P2", "judge replay step 1230.9, design 44.4 from current sol.json, ideal 20.0 is not replan"),
     ("p2_revert_no_candidate", "P2", "a reverted round appends no candidate row"),
     ("p3_diagnose_numbers", "P3", "the Diagnose item carries harness-measured deep/disasm numbers"),
-    ("p4_revert_consistent", "P4", "slower round after a replan is reverted and sol.json, contract and header agree"),
-    ("p4_failed_replan_ends", "P4", "a replan that never passes contract check ends the run with fail"),
     ("p4_change_request_folded", "P4", "a worker-filed change request reaches the plan prompt and contract check passes after folding"),
     ("p5_backslash_route", "P5", "a backslash nvcc error routes to one module repair"),
     ("p6_stale_gpu_lock", "P6", "a stale .tfa/gpu-lock of a dead pid is broken"),
@@ -32,7 +29,7 @@ pub const CASES: &[(&str, &str, &str)] = &[
     ("q1_kart_wall_replay", "Q1", "a kart-like kernel (10 KB local per thread, spills, step 1 s) is Diagnosed as local memory, never roofline or Stop"),
     ("q1_no_vacuous_stop", "Q1", "96 % idle and unattributed time with no big kernel is not Stop"),
     ("q3_worker_request_from_worktree", "Q3", "spec ask and contract request from a worktree land in the project"),
-    ("q3_replan_then_measure", "Q3", "after a replan the flow measures before any repair"),
+    ("q3_loop_only", "Q3", "after the first plan the planner never runs again; a structural audit item reaches the slot repairs"),
     ("q4_kbench_per_launch", "Q4", "kbench compares one launch against per-launch bounds (L=128)"),
     ("q4_mcp_registry_sync", "Q4", "mcp.rs and tool_registry.yaml list the same tools; every MCP parameter is a CLI option"),
     ("q5_glossary_check", "Q5", "a coined term, one word with two meanings and a field gone from code fail; standard and code names pass"),
@@ -43,7 +40,7 @@ pub const CASES: &[(&str, &str, &str)] = &[
     ("b2_transfer_end_check", "B2", "host-device copies inside the measured loop above the declared export fail the end check; setup and result copies do not count"),
     ("b2_host_copy_lint", "B2", "native lint flags host copies in a step function or slot .cu file and passes the clean module"),
     ("b4_shared_barrier_lint", "B4", "native lint flags shared memory read after a write without __syncthreads() and passes the barrier version"),
-    ("b6_replan_numbers", "B6", "every agent prompt starts with the GPU basics and the replan item carries the harness's why-slow numbers"),
+    ("b6_repair_numbers", "B6", "every agent prompt starts with the GPU basics and the whole-step repair item carries the harness's why-slow numbers"),
     ("b8_divergence_diagnose", "B8", "a big kernel with branch efficiency 40% from the deep pass goes to Diagnose naming warp divergence"),
     ("b9_copy_overlap_diagnose", "B9", "copies not overlapped with kernels above 5% of the step (fta-prof copy_only_pct) go to Diagnose naming B2/B9"),
     ("m1_clock_uncert_remeasure", "CR-36", "a measurement whose clock-sync uncertainty is above 5% of the step is repeated, not judged"),
@@ -229,21 +226,6 @@ fn p1_noop_repair(c: &Ctx) -> Res<V> {
     Ok(if reps >= 2 || logged { V::Pass(msg) } else { V::Fail(format!("{msg}; a repair that left the worktree unchanged was neither re-dispatched nor logged")) })
 }
 
-fn p1_same_failure_stops(c: &Ctx) -> Res<V> {
-    let p = c.project("p1_same_failure_stops")?;
-    for (dir, low) in [("truth", false), ("truth_lowp", true)] {
-        let mut t = truth(low, 0);
-        let bad: Vec<f64> = t["observe/out/0@0"].to_f64().iter().map(|v| v + 1.0).collect();
-        t.insert("observe/out/0@0".into(), T::from_f64(DType::F64, vec![8, 4], &bad));
-        st::write(&p.dir.join(format!(".tfa/baseline/{dir}/seed0.safetensors")), &t)?;
-    }
-    let (_, flow) = c.go(&p, true, 5, 0)?;
-    let same = events(&flow, "same_failure").len();
-    let reps = agents(&flow, "repair").len();
-    let msg = format!("same_failure events {same}, repairs {reps} (max 5)");
-    Ok(if same == 1 && reps < 5 { V::Pass(msg) } else { V::Fail(msg) })
-}
-
 fn p2_judge_replay(c: &Ctx) -> Res<V> {
     let dir = c.base.join("p2_judge_replay");
     let _ = std::fs::remove_dir_all(&dir);
@@ -303,57 +285,6 @@ fn p3_diagnose_numbers(c: &Ctx) -> Res<V> {
     let extra = calls.lines().filter(|l| l.contains("disasm") || (l.contains("deep") && !l.contains("rounds"))).count();
     let msg = format!("Diagnose item has harness numbers {nums:?} (stall 61.7%, stage 73.4%, spill/local 3321 B); harness deep/disasm calls: {extra}");
     Ok(if !nums.is_empty() { V::Pass(msg) } else { V::Fail(msg) })
-}
-
-fn p4_revert_consistent(c: &Ctx) -> Res<V> {
-    let p = c.project("p4_revert_consistent")?;
-    let (_, flow) = c.go(&p, true, 1, 1)?;
-    if !agents(&flow, "planner").iter().any(|k| k == "replan") {
-        return Ok(V::Fail("setup: no replan after the structural audit item".into()));
-    }
-    if events(&flow, "reverted_round").is_empty() {
-        return Ok(V::Fail(format!("setup: the slower round was not reverted ({} end measurements)", finals(&flow))));
-    }
-    let con = Contract::load(&p.dir.join("native/contract.yaml"))?;
-    let ck: BTreeSet<String> = crate::sol::launches(&con)?.into_keys().collect();
-    let sol = rd(&p.dir.join(".tfa/sol.json"));
-    let sk: BTreeSet<String> = sol["kernels"].as_array().into_iter().flatten().filter_map(|k| k["kernel"].as_str().map(String::from)).collect();
-    let mut bad = vec![];
-    if ck != sk {
-        bad.push(format!("sol.json kernels {sk:?} != contract step kernels {ck:?}"));
-    }
-    let hdr = std::fs::read_to_string(p.dir.join("native/gen/contract_gen.cuh")).unwrap_or_default();
-    let all: BTreeSet<String> = ck.union(&sk).cloned().collect();
-    for k in &all {
-        if hdr.contains(k.as_str()) != ck.contains(k) {
-            bad.push(format!("generated header {} `{k}`", if ck.contains(k) { "lacks" } else { "still has" }));
-        }
-    }
-    let status = rd(&p.dir.join("native/status.json"));
-    let cases: BTreeSet<String> = con.l1_cases.iter().map(|c| c.name.clone()).collect();
-    for (_, m) in status["modules"].as_object().into_iter().flatten() {
-        for cs in m["cases"].as_array().into_iter().flatten() {
-            if cs["layer"] == "L1" && cs["name"].as_str().is_some_and(|n| !cases.contains(n)) {
-                bad.push(format!("status.json has L1 case {} not in the contract", cs["name"]));
-            }
-        }
-    }
-    Ok(if bad.is_empty() { V::Pass(format!("after the revert sol.json, contract and header agree on {ck:?}")) } else { V::Fail(bad.join("; ")) })
-}
-
-fn p4_failed_replan_ends(c: &Ctx) -> Res<V> {
-    let p = c.project("p4_failed_replan_ends")?;
-    let (o, flow) = match c.go(&p, true, 2, 2) {
-        Ok(x) => x,
-        Err(e) => return Ok(V::Fail(format!("the flow aborted with an error instead of a fail verdict: {}", crate::util::clip(&e, 200)))),
-    };
-    let replans = agents(&flow, "planner").iter().filter(|k| *k == "replan").count();
-    if replans == 0 {
-        return Ok(V::Fail("setup: no replan after the structural audit item".into()));
-    }
-    let n = finals(&flow);
-    let msg = format!("verdict {} after {replans} failed replan attempt(s), {n} end measurement(s) (want fail, 1)", o.verdict);
-    Ok(if o.verdict == "fail" && n == 1 { V::Pass(msg) } else { V::Fail(msg) })
 }
 
 fn p4_change_request_folded(c: &Ctx) -> Res<V> {
@@ -616,27 +547,13 @@ fn q3_worker_request_from_worktree(c: &Ctx) -> Res<V> {
     Ok(if bad.is_empty() { V::Pass("change request and question from .tfa/wt/sim landed in the project".into()) } else { V::Fail(format!("{}; {}", bad.join("; "), crate::util::clip(&out.join(" | "), 300))) })
 }
 
-fn q3_replan_then_measure(c: &Ctx) -> Res<V> {
-    let p = c.project("q3_replan_then_measure")?;
+fn q3_loop_only(c: &Ctx) -> Res<V> {
+    let p = c.project("q3_loop_only")?;
     let (_, flow) = c.go(&p, true, 1, 1)?;
-    let mut after_replan = false;
-    let mut replans = 0;
-    let mut bad = vec![];
-    for e in flow["events"].as_array().into_iter().flatten() {
-        let a = &e["agent"];
-        if a["role"] == "planner" && a["key"] == "replan" {
-            after_replan = true;
-            replans += 1;
-        } else if a["role"] == "repair" && after_replan {
-            bad.push(format!("repair {} round {} dispatched after the replan, before a measurement", a["key"], a["round"]));
-        } else if e["stage"] == "measure" {
-            after_replan = false;
-        }
-    }
-    if replans == 0 {
-        return Ok(V::Fail("setup: no replan after the structural audit item".into()));
-    }
-    Ok(if bad.is_empty() { V::Pass(format!("{replans} replan(s), each followed by a measurement before any repair")) } else { V::Fail(bad.join("; ")) })
+    let later: Vec<String> = agents(&flow, "planner").into_iter().filter(|k| k != "plan" && k != "answer").collect();
+    let reps = agents(&flow, "repair").len();
+    let msg = format!("planner sessions after the first plan {later:?}, repairs {reps}, end measurements {}", finals(&flow));
+    Ok(if later.is_empty() && reps > 0 { V::Pass(msg) } else { V::Fail(msg) })
 }
 
 fn q4_kbench_per_launch(c: &Ctx) -> Res<V> {
@@ -744,8 +661,8 @@ fn b4_shared_barrier_lint(c: &Ctx) -> Res<V> {
     lint_pair(c, "b4_shared_barrier_lint", "shared-no-barrier")
 }
 
-fn b6_replan_numbers(c: &Ctx) -> Res<V> {
-    let p = c.project("b6_replan_numbers")?;
+fn b6_repair_numbers(c: &Ctx) -> Res<V> {
+    let p = c.project("b6_repair_numbers")?;
     let (_, flow) = c.go(&p, true, 1, 1)?;
     let mut all = vec![];
     files_text(&p.dir.join(".tfa/agents"), &mut all);
@@ -758,13 +675,13 @@ fn b6_replan_numbers(c: &Ctx) -> Res<V> {
     if no_basics > 0 {
         bad.push(format!("{no_basics} of {} prompts do not start with the GPU basics", ps.len()));
     }
-    let replans = prompts(&p, &flow, "planner", None).into_iter().filter(|t| t.contains("Re-split the contract")).collect::<Vec<_>>();
-    if replans.is_empty() {
-        bad.push("setup: no replan prompt".into());
-    } else if !replans.iter().any(|t| t.contains("- why `") && t.contains("us/step vs bound")) {
-        bad.push("the replan prompt carries no harness why-slow line (measured us/step vs bound)".into());
+    let whole = prompts(&p, &flow, "repair", None).into_iter().filter(|t| t.contains("Whole-step findings")).collect::<Vec<_>>();
+    if whole.is_empty() {
+        bad.push("setup: no repair prompt with whole-step findings".into());
+    } else if !whole.iter().any(|t| t.contains("- why `") && t.contains("us/step vs bound")) {
+        bad.push("the whole-step repair item carries no harness why-slow line (measured us/step vs bound)".into());
     }
-    Ok(if bad.is_empty() { V::Pass(format!("{} prompts start with the GPU basics; the replan item carries why-slow numbers", ps.len())) } else { V::Fail(bad.join("; ")) })
+    Ok(if bad.is_empty() { V::Pass(format!("{} prompts start with the GPU basics; the whole-step repair item carries why-slow numbers", ps.len())) } else { V::Fail(bad.join("; ")) })
 }
 
 fn judge_case(c: &Ctx, case: &str, summary: &J, step_us: f64) -> Res<(J, crate::judge::Decision)> {
@@ -943,12 +860,9 @@ fn dispatch(c: &Ctx, id: &str) -> Res<V> {
     match id {
         "p1_speed_repairs" => p1_speed_repairs(c),
         "p1_noop_repair" => p1_noop_repair(c),
-        "p1_same_failure_stops" => p1_same_failure_stops(c),
         "p2_judge_replay" => p2_judge_replay(c),
         "p2_revert_no_candidate" => p2_revert_no_candidate(c),
         "p3_diagnose_numbers" => p3_diagnose_numbers(c),
-        "p4_revert_consistent" => p4_revert_consistent(c),
-        "p4_failed_replan_ends" => p4_failed_replan_ends(c),
         "p4_change_request_folded" => p4_change_request_folded(c),
         "p5_backslash_route" => p5_backslash_route(c),
         "p6_stale_gpu_lock" => p6_stale_gpu_lock(c),
@@ -956,7 +870,7 @@ fn dispatch(c: &Ctx, id: &str) -> Res<V> {
         "q1_kart_wall_replay" => q1_kart_wall_replay(c),
         "q1_no_vacuous_stop" => q1_no_vacuous_stop(c),
         "q3_worker_request_from_worktree" => q3_worker_request_from_worktree(c),
-        "q3_replan_then_measure" => q3_replan_then_measure(c),
+        "q3_loop_only" => q3_loop_only(c),
         "q4_kbench_per_launch" => q4_kbench_per_launch(c),
         "q4_mcp_registry_sync" => q4_mcp_registry_sync(c),
         "q5_glossary_check" => q5_glossary_check(c),
@@ -967,7 +881,7 @@ fn dispatch(c: &Ctx, id: &str) -> Res<V> {
         "b2_transfer_end_check" => b2_transfer_end_check(c),
         "b2_host_copy_lint" => b2_host_copy_lint(c),
         "b4_shared_barrier_lint" => b4_shared_barrier_lint(c),
-        "b6_replan_numbers" => b6_replan_numbers(c),
+        "b6_repair_numbers" => b6_repair_numbers(c),
         "b8_divergence_diagnose" => b8_divergence_diagnose(c),
         "b9_copy_overlap_diagnose" => b9_copy_overlap_diagnose(c),
         "m1_clock_uncert_remeasure" => m1_clock_uncert_remeasure(c),

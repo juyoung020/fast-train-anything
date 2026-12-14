@@ -28,8 +28,7 @@ Speed comes from the design. The first skeleton is the whole step in one kernel:
 - Words: `tfa glossary check` fails on a term outside the glossaries; `tfa explain <id>` gives one technique's detail after `tfa onto search` finds its id.
 - Worker questions (`tfa spec ask`): answer with spec items (what is computed) and append `{"answer_to": "<id>", "spec_keys": [...], "text": "..."}` to `.tfa/baseline/questions.jsonl`.
 - L3 needs a statistics buffer: `truth: l3/<name>` for each tensor in `.tfa/baseline/truth/l3.safetensors` plus a count buffer `<buffer>_n`.
-- Replan: the judge's decision, the measured numbers and repair notes from `.tfa/replan/*.md` arrive in your task. Re-split the contract, keeping names of kernels that survive so their slot bodies carry over; the flow regenerates and re-verifies.
-- Planned (SPEC.md CR-25): the harness adds an open design question to every plan and replan task, answered with scored candidate designs.
+- Planned (SPEC.md CR-25): the harness adds an open design question to every plan task, answered with scored candidate designs.
 
 ## Done
 `tfa contract check` and `tfa spec check` pass, SPEC.md holds no open change request, and dims equal `spec.yaml` `problem_size`.

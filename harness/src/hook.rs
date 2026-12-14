@@ -354,9 +354,6 @@ fn stop_check(input: &Value, role: &str) -> Option<String> {
         return None;
     }
     let module = std::env::var("FTA_MODULE").unwrap_or_default();
-    if !module.is_empty() && project.join(format!(".tfa/replan/{module}.md")).exists() {
-        return None;
-    }
     let build_dir = [cwd.clone(), project.join("native")].into_iter().find(|d| d.join("Cargo.toml").exists()).unwrap_or(cwd.clone());
     let build = std::env::var("FTA_HOOK_BUILD").unwrap_or_else(|_| "cargo build --release --quiet".into());
     match shell(&build, &build_dir) {
