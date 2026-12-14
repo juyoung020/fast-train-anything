@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.12.15] - 2026-12-14
+
 ### Changed
 - README를 지금 흐름(110배 첫 설계, 루프만, 설계 기록, 시간 지도·kbench)과 지금 하는 일로 갱신; 판정의 재설계·플래너 판정 다음 단계 안내는 kbench로
 - 사용자 프로젝트의 SPEC.md는 사람이 읽는 설계 기록(용어집, 설계: 커널마다 무엇을 왜)만: 주장·검사 스크립트(spec/steps)·`tfa spec check` 관문을 첫 설계 흐름에서 뺌, 새 프로젝트에 spec/steps를 만들지 않음. 용어 Living spec → Design record
@@ -445,7 +447,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.14...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.15...HEAD
+[0.12.15]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.14...v0.12.15
 [0.12.14]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.13...v0.12.14
 [0.12.13]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.12...v0.12.13
 [0.12.12]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.11...v0.12.12
