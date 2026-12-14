@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.12.11] - 2026-12-14
+
 ### Changed
 - 첫 설계 지시에 도메인 규칙 파일(`domains/rl-env.md`·`sim.md`)을 통째로 넣음: 지난번 넣은 RL 첫 설계 규칙이 프롬프트에 연결되지 않아 읽히지 않던 문제
 - 첫 설계 목표 CPU 대비 100배 → 110배
@@ -398,7 +400,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.10...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.11...HEAD
+[0.12.11]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.10...v0.12.11
 [0.12.10]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.9...v0.12.10
 [0.12.9]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.8...v0.12.9
 [0.12.8]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.7...v0.12.8
