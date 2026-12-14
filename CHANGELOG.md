@@ -6,7 +6,11 @@
 
 ## [Unreleased]
 
+## [0.12.14] - 2026-12-14
+
 ### Fixed
+- 수리 에이전트의 kbench가 경로를 안 주면 메인 폴더의 옛 바이너리를 재던 문제: 프롬프트에 자기 작업 폴더 빌드를 재는 정확한 명령, 바뀔 때마다 재라는 지시, `tfa_native_structure` 안내; kbench 결과 파일은 커밋에서 뺌
+- 추적이 커널 기록을 놓친 측정(커널이 스텝의 50% 미만) 하나로 실행 전체를 실패시키고 첫 설계로 되돌리던 문제: 다시 측정(cartpole7 라운드 1의 145배가 이렇게 버려짐)
 - 하드웨어 카운터 패스가 건너뛰어지던 문제: 하니스가 주입 DLL 없는 `tools/target`의 fta-prof를 `dist`보다 먼저 집음, 이제 `dist` 먼저
 - 카운터 패스가 끝까지 못 가던 문제: 1회성 보정 커널·작은 헬퍼까지 골라 기다리다 대상이 먼저 끝남, 전체 GPU 시간 1% 미만 커널은 고르지 않음
 - 진단의 deep pass 결과가 전부 버려지던 문제(`where_` 키를 못 읽음)
@@ -422,7 +426,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.13...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.14...HEAD
+[0.12.14]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.13...v0.12.14
 [0.12.13]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.12...v0.12.13
 [0.12.12]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.11...v0.12.12
 [0.12.11]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.10...v0.12.11

@@ -201,8 +201,8 @@ impl<'a> Flow<'a> {
                     Design once: write every slot from the spec, the recorded truth and the bounds; the harness builds and checks L1, verifies and measures.\n"));
             } else {
                 s.push_str(&format!("Your module: {m}. Work only in your current directory (your worktree of the native repo); edit only files your module owns.\n\
-                Check yourself with exactly this command: tfa --project \"{}\" verify --layers L1 --fast --module {m} --run \"{w}/{}\" --in-dir \"{w}/verify_in\" --out-dir \"{w}/verify_out\" --status \"{w}/status.json\" --out \"{w}/verify.json\" (all paths absolute, because tfa resolves relative paths against the project, not this dir). GPU runs serialize themselves.\n",
-                project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, w = std::path::absolute(self.wt(m)).unwrap_or(self.wt(m)).display()));
+                Check yourself with exactly this command: tfa --project \"{}\" verify --layers L1 --fast --module {m} --run \"{w}/{}\" --in-dir \"{w}/verify_in\" --out-dir \"{w}/verify_out\" --status \"{w}/status.json\" --out \"{w}/verify.json\" (all paths absolute, because tfa resolves relative paths against the project, not this dir). Time a kernel of your build with exactly: tfa --project \"{}\" kbench <kernel> --run \"{w}/{}\" --in-dir \"{w}/kbench_in\" --out \"{w}/kbench.json\"; measure after every change and keep going while it gets faster. GPU runs serialize themselves.\n",
+                project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, w = std::path::absolute(self.wt(m)).unwrap_or(self.wt(m)).display()));
             }
         }
         s.push_str(&measured_context(&self.env.project));
@@ -447,7 +447,7 @@ impl<'a> Flow<'a> {
         }
         let _ = git(&wt, &["checkout", "-q", "--", "status.json"]);
         git(&wt, &["add", "-A", "--", "."])?;
-        let _ = git(&wt, &["reset", "-q", "--", "status.json", "status.json.sha256", "verify.json", "verify_in", "verify_out", "Cargo.lock"]);
+        let _ = git(&wt, &["reset", "-q", "--", "status.json", "status.json.sha256", "verify.json", "verify_in", "verify_out", "kbench.json", "kbench_in", "Cargo.lock"]);
         if git(&wt, &["diff", "--cached", "--quiet"]).is_ok() {
             return Ok(false);
         }
@@ -1085,6 +1085,11 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 Ok(g) => {
                     self.event(json!({"gap": {"round": round, "step_us": g["step_us"], "design_us": g["design_us"], "x_over_design": g["x_over_design"], "kernel_sum_us": g["kernel_sum_us"], "idle_us": g["idle_us"], "bound_broken": g["bound_broken"]}}));
                     let (ks, st) = (g["kernel_sum_us"].as_f64().unwrap_or(0.0), g["step_us"].as_f64().unwrap_or(0.0));
+                    if !self.a.cpu && st > 0.0 && ks < 0.5 * st && remeasures < MAX_REMEASURES {
+                        remeasures += 1;
+                        self.event(json!({"remeasure": format!("round {round}: kernels in the contract cover {:.0}% of the {st:.1} us step; the trace lost kernel records, measuring again", 100.0 * ks / st)}));
+                        continue;
+                    }
                     if !self.a.cpu && st > 0.0 && ks < 0.5 * st {
                         self.fail(&format!("round {round}: kernels in the contract cover {:.0}% of the {st:.1} us step (< 50%); the measurement is unattributed", 100.0 * ks / st));
                         break;
