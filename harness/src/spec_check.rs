@@ -209,11 +209,20 @@ pub fn run(env: &Env, only: Option<&str>) -> Res<Outcome> {
     Ok(Outcome::new("fail", data, lines.join("\n")))
 }
 
+pub const ROUNDS_HEADING: &str = "## Rounds";
+
 const HISTORY_WORDS: &[&str] = &["previously", "old", "deprecated", "no longer", "formerly", "legacy", "obsolete", "todo", "used to", "superseded"];
 
 pub fn residue(project: &Path, md: &str, root: Option<&Path>) -> Vec<String> {
     let mut v = vec![];
+    let mut log = false;
     for (i, l) in md.lines().enumerate() {
+        if l.starts_with("## ") {
+            log = l.trim() == ROUNDS_HEADING;
+        }
+        if log {
+            continue;
+        }
         let low = l.to_lowercase();
         if l.contains("~~") {
             v.push(format!("SPEC.md:{} struck-through text: delete it (git keeps history)", i + 1));
@@ -273,6 +282,8 @@ mod tests {
         let d = std::env::temp_dir().join(format!("tfa_hist_{}", std::process::id()));
         let r = super::residue(&d, "- ratio uses old_logp and `old`\n", None);
         assert!(r.iter().all(|x| !x.contains("history word")), "{r:?}");
+        let r = super::residue(&d, "## Rounds\n- round 3 dropped the old layout\n", None);
+        assert!(r.iter().all(|x| !x.contains("history word")), "the round log is history by design: {r:?}");
         let r = super::residue(&d, "- the old design\n", None);
         assert!(r.iter().any(|x| x.contains("history word")), "{r:?}");
     }
