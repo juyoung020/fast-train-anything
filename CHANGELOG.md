@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.12.10] - 2026-12-14
+
 ### Changed
 - RL 첫 설계 규칙 추가(`domains/rl-env.md`): 카트폴 루프가 74배→110배로 찾아낸 방법을 처음부터 설계에 넣게
 - 속도 개선 라운드 기본값 3 → 6 (판정기 멈춤 규칙이 먼저 끝냄)
@@ -379,7 +381,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.9...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.10...HEAD
+[0.12.10]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.9...v0.12.10
 [0.12.9]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.8...v0.12.9
 [0.12.8]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.7...v0.12.8
 [0.12.7]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.6...v0.12.7
