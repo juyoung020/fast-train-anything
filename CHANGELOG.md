@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+## [0.12.13] - 2026-12-14
+
+### Fixed
+- 공식 스텝 시간을 단계 계측 빌드(`-DFTA_REGIONS`, 레지스터·공유 메모리 더 씀, 넘침 생김)로 재던 문제: 측정 뒤 계측 없는 빌드를 3번 돌린 중앙값으로
+
 ## [0.12.12] - 2026-12-14
 
 ### Changed
@@ -409,7 +414,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.12...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.13...HEAD
+[0.12.13]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.12...v0.12.13
 [0.12.12]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.11...v0.12.12
 [0.12.11]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.10...v0.12.11
 [0.12.10]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.9...v0.12.10

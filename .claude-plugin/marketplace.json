@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "fast-train-anything",
-      "version": "0.12.12",
+      "version": "0.12.13",
       "source": "./",
       "description": "Speed up training and prove it still matches."
     }

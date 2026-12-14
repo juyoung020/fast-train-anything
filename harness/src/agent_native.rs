@@ -595,10 +595,22 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             self.event(json!({"static_work_s": t0.elapsed().as_secs_f64(), "static_work_error": st.err()}));
             crate::util::wait_timeout(&mut ch, (timeout - t0.elapsed().as_secs_f64()).max(1.0))
         };
+        let mut plain = String::new();
         if regions {
             let (ok, errs) = self.build_with(false)?;
             if !ok {
                 self.event(json!({"build_error": crate::util::clip(&errs, 600)}));
+            } else {
+                let _g = crate::util::gpu_lock();
+                for _ in 0..PLAIN_RUNS {
+                    let mut p = crate::util::command_from(&self.run_cmd(), &self.env.project)?;
+                    p.arg("--fta-final").env("FTA_FINAL_OUT", "").current_dir(&self.env.project).stdin(std::process::Stdio::null());
+                    if let Ok(o) = p.output() {
+                        plain += &String::from_utf8_lossy(&o.stdout);
+                        plain += &String::from_utf8_lossy(&o.stderr);
+                    }
+                }
+                let _ = std::fs::write(dir.join("plain.log"), &plain);
             }
         }
         let err_text = format!("{}\n{}", std::fs::read_to_string(dir.join("measure.stderr")).unwrap_or_default(), std::fs::read_to_string(dir.join("target.log")).unwrap_or_default());
@@ -612,13 +624,23 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             return Ok(None);
         }
         let mut speed = crate::baseline::speed_from(&summary, eps, &rel);
-        let log = std::fs::read_to_string(dir.join("target.log")).unwrap_or_default();
-        if let Some((n, ms)) = log.lines().filter_map(|l| {
-            let r = l.strip_prefix("fta-final: ")?;
-            let (n, rest) = r.split_once(" steps in ")?;
-            let (ms, _) = rest.split_once(" ms")?;
-            Some((n.trim().parse::<f64>().ok()?, ms.trim().parse::<f64>().ok()?))
-        }).last() {
+        let runs = |log: &str| -> Vec<(f64, f64)> {
+            let mut v: Vec<(f64, f64)> = log.lines().filter_map(|l| {
+                let r = l.strip_prefix("fta-final: ")?;
+                let (n, rest) = r.split_once(" steps in ")?;
+                let (ms, _) = rest.split_once(" ms")?;
+                Some((n.trim().parse::<f64>().ok()?, ms.trim().parse::<f64>().ok()?))
+            }).filter(|(n, ms)| *n > 0.0 && *ms > 0.0).collect();
+            v.sort_by(|a, b| (a.1 / a.0).total_cmp(&(b.1 / b.0)));
+            v
+        };
+        let mut found = runs(&plain);
+        let plain_build = !found.is_empty();
+        if !plain_build {
+            found = runs(&std::fs::read_to_string(dir.join("target.log")).unwrap_or_default());
+        }
+        self.event(json!({"step_from_plain_build": plain_build}));
+        if let Some(&(n, ms)) = found.get(found.len() / 2) {
             if n > 0.0 && ms > 0.0 {
                 let sps = n / (ms / 1e3);
                 self.event(json!({"measure_step_source": {"runner_steps_per_s": sps, "fta_prof_steps_per_s": speed.steps_per_s, "fta_prof_step_source": summary["steps"]["source"]}}));
@@ -1338,6 +1360,7 @@ pub fn measured_context(project: &Path) -> String {
 pub const DESIGN_START: &str = " The design starts at the ideal bound: the first skeleton is the one that reaches it, the whole step in one kernel with its data in registers and shared memory and every thread of the block busy in every phase (B1-B12), and every later choice improves that skeleton. Before writing the contract, estimate its step from the latencies under ## Measured (.tfa/sol.json latency.probe) and the bounds in .tfa/sol.json: per kernel the larger of bytes over bandwidth, flops over peak, and span (B11) times the measured op latencies, plus barriers and launches; shorten the span until the estimate sits near the ideal bound and well under the target, and write the estimate per kernel with its arithmetic in SPEC.md as a step that reads those files. Design from the reference and this hardware: a design from another project is a source of ideas, never the starting skeleton.";
 
 pub const FIRST_TARGET_X_CPU: f64 = 110.0;
+pub const PLAIN_RUNS: usize = 3;
 pub const FIRST_TARGET_X_TORCH: f64 = 10.0;
 
 pub fn gpu_basics(root: &Path) -> String {
