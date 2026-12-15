@@ -339,7 +339,7 @@ fn p6_stale_gpu_lock(c: &Ctx) -> Res<V> {
     std::env::remove_var("FTA_GPU_LOCK_HELD");
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let g = crate::util::gpu_lock_take();
+        let g = crate::util::gpu_lock();
         let _ = tx.send(());
         drop(g);
     });

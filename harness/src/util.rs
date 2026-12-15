@@ -326,60 +326,10 @@ pub fn take_lock(p: &Path) -> bool {
     true
 }
 
-const GPU_IDLE_PCT: u32 = 10;
-const GPU_IDLE_READINGS: u32 = 3;
-static GPU_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-fn gpu_util_pct() -> Option<u32> {
-    let o = Command::new("nvidia-smi").args(["--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
-    if !o.status.success() {
-        return None;
-    }
-    String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.trim().parse::<u32>().ok()).max()
-}
-
-pub fn wait_gpu_idle() -> bool {
-    let limit: f64 = std::env::var("FTA_GPU_IDLE_WAIT_S").ok().and_then(|v| v.parse().ok()).unwrap_or(600.0);
-    if limit <= 0.0 {
-        return true;
-    }
-    let t = std::time::Instant::now();
-    let mut quiet = 0;
-    let mut said = false;
-    loop {
-        let Some(u) = gpu_util_pct() else { return true };
-        quiet = if u <= GPU_IDLE_PCT { quiet + 1 } else { 0 };
-        if quiet >= GPU_IDLE_READINGS {
-            if said { eprintln!("tfa: GPU idle after {:.0} s", t.elapsed().as_secs_f64()); }
-            return true;
-        }
-        if t.elapsed().as_secs_f64() >= limit {
-            eprintln!("tfa: GPU still {u}% busy with other programs after {limit:.0} s; measuring anyway");
-            GPU_BUSY.store(true, std::sync::atomic::Ordering::SeqCst);
-            return false;
-        }
-        if !said && u > GPU_IDLE_PCT {
-            eprintln!("tfa: GPU {u}% busy with other programs; waiting for it to go idle (FTA_GPU_IDLE_WAIT_S={limit:.0})");
-            said = true;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(500));
-    }
-}
-
-pub fn take_gpu_busy() -> bool {
-    GPU_BUSY.swap(false, std::sync::atomic::Ordering::SeqCst)
-}
-
 pub fn gpu_lock() -> GpuLock {
     if std::env::var_os("FTA_GPU_LOCK_HELD").is_some() {
         return GpuLock(None);
     }
-    let l = gpu_lock_take();
-    wait_gpu_idle();
-    l
-}
-
-pub fn gpu_lock_take() -> GpuLock {
     let Some(p) = std::env::var_os("FTA_GPU_LOCK").filter(|v| !v.is_empty()).map(std::path::PathBuf::from) else { return GpuLock(None) };
     if let Some(d) = p.parent() {
         let _ = std::fs::create_dir_all(d);

@@ -582,22 +582,6 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         }).collect()
     }
 
-    fn measure_steady(&mut self, round: usize) -> Res<(Option<Speed>, bool)> {
-        let mut sp = None;
-        for attempt in 0..2 {
-            crate::util::take_gpu_busy();
-            self.noisy = false;
-            sp = self.measure(round)?;
-            if !(crate::util::take_gpu_busy() | self.noisy) {
-                return Ok((sp, false));
-            }
-            if attempt == 0 {
-                self.event(json!({"gpu_busy_remeasure": round}));
-            }
-        }
-        Ok((sp, true))
-    }
-
     fn measure(&mut self, round: usize) -> Res<Option<Speed>> {
         self.stage("measure")?;
         let fp = crate::baseline::fta_prof_path(self.env, None)?;
@@ -688,7 +672,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 self.event(json!({"plain_runs_spread": spread}));
             }
         }
-        if let Some(&(n, ms)) = found.get(found.len() / 2) {
+        if let Some(&(n, ms)) = found.first() {
             if n > 0.0 && ms > 0.0 {
                 let sps = n / (ms / 1e3);
                 self.event(json!({"measure_step_source": {"runner_steps_per_s": sps, "fta_prof_steps_per_s": speed.steps_per_s, "fta_prof_step_source": summary["steps"]["source"]}}));
@@ -1129,8 +1113,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let _ = git(&native, &["-c", "user.name=tfa", "-c", "user.email=tfa@local", "commit", "-q", "-m", &format!("verified build, round {measured_round}")]);
             let round = measured_round;
             measured_round += 1;
-            let (sp, noisy) = self.measure_steady(round)?;
-            let busy = if noisy { " (measured while other programs kept the GPU busy or its plain runs disagreed)" } else { "" };
+            let sp = self.measure(round)?;
+            let busy = if std::mem::take(&mut self.noisy) { " (its plain runs differed by more than 10 %: another program shared the GPU; the step is the fastest run)" } else { "" };
             let Some(s) = sp else {
                 if self.back_to_best(&best, best_cycle, &mut fix_cycles, &mut speed_cycles, &mut note, "its end measurement failed") { continue; }
                 self.fail(&format!("end measurement of round {round} failed"));

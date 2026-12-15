@@ -930,8 +930,11 @@ fn compare_l1(cx: &mut Ctx, case: &L1Case, vars: &[&Planned], out_dir: &Path, do
             r.pass = false;
         }
         for (k, tn0) in &case.expect {
-            let tn = var_tn(cx, &p.var, k, &case.expect, tn0);
             let ax = cx.env_axis(k);
+            if matches!(p.var, Var::Env { .. }) && ax.is_none() {
+                continue;
+            }
+            let tn = var_tn(cx, &p.var, k, &case.expect, tn0);
             let dt = cx.dtype(k).unwrap_or(DType::F32);
             let Some(hi) = cx.tensor(&hi_p, tn) else {
                 r.pass = false;

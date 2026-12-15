@@ -6,6 +6,18 @@
 
 ## [Unreleased]
 
+## [0.12.23] - 2026-12-15
+
+### Changed
+- 측정은 다른 프로그램을 기다리지 않음: 회차의 스텝은 평범한 빌드 세 번 중 가장 빠른 값(끼어들기는 시간을 늘리기만 함), 세 번이 10 % 넘게 어긋나면 회차 결과 줄에 적기만 함
+- 끝 측정·회차 판단 코드를 한 경로로 정리(측정 문맥은 스텝 수치 `measured_context`와 커널 수치 `kernel_context`로 나눔, 숫자 표시 규칙 하나)
+
+### Removed
+- 0.12.22의 GPU 빔 대기(최대 `FTA_GPU_IDLE_WAIT_S` 600 s)와 회차 통째 다시 재기: 다른 프로그램이 GPU를 계속 쓰면 루프가 기다리기만 하다 회차를 못 끝냄(cartpole9 r22)
+
+### Fixed
+- L1 env 바꿔치기 케이스(`~env<e>`)가 env 축이 없는 배치 전체 결과(합친 기울기·Adam 상태)까지 원래 값과 비교해 올바른 커널도 영원히 실패시키던 것: env 축이 있는 버퍼만 비교(cartpole10 첫 설계가 수리 5번 막힘 → 고친 뒤 L1 통과)
+
 ## [0.12.22] - 2026-12-15
 
 ### Changed
@@ -532,7 +544,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.22...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.23...HEAD
+[0.12.23]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.22...v0.12.23
 [0.12.22]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.21...v0.12.22
 [0.12.21]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.20...v0.12.21
 [0.12.20]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.19...v0.12.20

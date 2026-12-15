@@ -1,6 +1,6 @@
 {
   "name": "fast-train-anything",
-  "version": "0.12.22",
+  "version": "0.12.23",
   "description": "Make any training run faster (RL, simulators, ML) and prove it still computes the same thing.",
   "author": {
     "name": "juyoung020"

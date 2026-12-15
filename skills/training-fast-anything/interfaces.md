@@ -50,7 +50,7 @@ Buffers, slots, launches, the native binary, failure output and role setup. Cont
 | `FTA_REPLAY_MODULES=m,..` | slots of these modules replay recorded boundary tensors (oracle mixing) |
 | `FTA_DEVICE=cpu\|cuda:N` | device choice; CPU path = parts' `*_cpu` |
 
-Tolerance: `|native − ref_hi| ≤ k·|ref_lowp − ref_hi| + 4 ULP` per element (k = 2). Cases with `~env<e>` perturb one env (batch independence), `~h<s>` are held-out.
+Tolerance: `|native − ref_hi| ≤ k·|ref_lowp − ref_hi| + 4 ULP` per element (k = 2). Cases with `~env<e>` perturb one env (batch independence, compared on buffers with an `n_env` axis), `~h<s>` are held-out.
 
 ## 5. Failure output
 
