@@ -602,7 +602,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         c.args(["--json", "run", "--out"]).arg(&dir).args(["--budget", "60", "--contract"]).arg(&contract)
             .args(["--mode", if self.a.cpu { "trace" } else { "deep" }, "--top-k", "3", "--env-per-step", &eps.to_string(), "--"]);
         c.args(shell_split(&self.run_cmd())).arg("--fta-final").current_dir(&self.env.project);
-        c.env("FTA_FINAL_OUT", dir.join("job"));
+        let regions = !self.a.cpu && self.has_phases();
+        c.env("FTA_FINAL_OUT", if regions { std::path::PathBuf::new() } else { dir.join("job") });
         if self.a.cpu {
             c.env("FTA_DEVICE", "cpu");
         }
@@ -610,7 +611,6 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         let stderr = std::fs::File::create(dir.join("measure.stderr")).map_err(|e| e.to_string())?;
         c.stdout(stdout).stderr(stderr).stdin(std::process::Stdio::null());
         let timeout: f64 = std::env::var("FTA_MEASURE_TIMEOUT").ok().and_then(|v| v.parse().ok()).unwrap_or(1800.0);
-        let regions = !self.a.cpu && self.has_phases();
         if regions {
             let (ok, errs) = self.build_with(true)?;
             if !ok {
@@ -634,9 +634,9 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 self.event(json!({"build_error": crate::util::clip(&errs, 600)}));
             } else {
                 let _g = crate::util::gpu_lock();
-                for _ in 0..PLAIN_RUNS {
+                for i in 0..PLAIN_RUNS {
                     let mut p = crate::util::command_from(&self.run_cmd(), &self.env.project)?;
-                    p.arg("--fta-final").env("FTA_FINAL_OUT", "").current_dir(&self.env.project).stdin(std::process::Stdio::null());
+                    p.arg("--fta-final").env("FTA_FINAL_OUT", if i == 0 { dir.join("job") } else { std::path::PathBuf::new() }).current_dir(&self.env.project).stdin(std::process::Stdio::null());
                     if let Ok(o) = p.output() {
                         plain += &String::from_utf8_lossy(&o.stdout);
                         plain += &String::from_utf8_lossy(&o.stderr);
@@ -1296,7 +1296,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             }
             self.event(json!({"route": {"slot": items.keys().collect::<Vec<_>>(), "structural": structural.len()}}));
             let rounds = self.rounds_text();
-            let items = items.into_iter().map(|(m, v)| (m, v + &rounds)).collect();
+            let head = format!("\n\nYour build is measured as round {measured_round}: head your SPEC.md ## Rounds entry `### Round {measured_round}`.");
+            let items = items.into_iter().map(|(m, v)| (m, v + &head + &rounds)).collect();
             self.speed_repairs(items, cycles)?;
         }
         if let Some((r, _, commit)) = best.clone() {

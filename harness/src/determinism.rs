@@ -329,7 +329,7 @@ pub fn from_job(dir: &Path) -> Outcome {
     let rows: Vec<(String, String)> = files.iter().filter_map(|f| Some((f.display().to_string(), std::fs::read_to_string(f).ok()?.trim().to_string()))).collect();
     let data = json!({"dir": dir.display().to_string(), "launches": rows.iter().map(|(f, h)| json!({"file": f, "outputs": h})).collect::<Vec<_>>()});
     if rows.len() < 2 {
-        return Outcome::new("skip", data, format!("determinism: {} of 2 launches (timeline pass, clean end-check launch) wrote outputs in {}; not measured", rows.len(), dir.display()));
+        return Outcome::new("skip", data, format!("determinism: {} of 2 launches (end-measurement plain launch, clean end-check launch) wrote outputs in {}; not measured", rows.len(), dir.display()));
     }
     let head = |t: &str| t.lines().next().unwrap_or("").to_string();
     let bufs = |t: &str| -> std::collections::BTreeMap<String, String> { t.lines().filter_map(|l| l.strip_prefix("buf ")).filter_map(|l| l.split_once(' ')).map(|(a, b)| (a.to_string(), b.to_string())).collect() };
@@ -344,6 +344,6 @@ pub fn from_job(dir: &Path) -> Outcome {
     };
     let mut data = data;
     data["differing_buffers"] = json!(differ);
-    Outcome::new(if equal { "pass" } else { "fail" }, data, format!("determinism: the {} launches (timeline pass, clean end-check launch; same seed) {}", rows.len(),
+    Outcome::new(if equal { "pass" } else { "fail" }, data, format!("determinism: the {} launches (end-measurement plain launch, clean end-check launch; same seed) {}", rows.len(),
         if equal { "wrote equal outputs".to_string() } else { format!("wrote different outputs: {}{}", rows.iter().map(|r| head(&r.1)).collect::<Vec<_>>().join(" vs "), if differ.is_empty() { String::new() } else { format!("; buffers that differ: {}", differ.join(", ")) }) }))
 }

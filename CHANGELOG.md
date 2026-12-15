@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.12.21] - 2026-12-15
+
+### Fixed
+- 결정성 검사가 계측(`FTA_REGIONS`) 빌드 출력과 일반 빌드 출력을 비교해, 결정적인 빌드를 "비결정"으로 떨어뜨리던 것: 두 실행 모두 같은 일반 빌드
+- 수리 에이전트가 SPEC.md `## Rounds`에 하네스와 다른 회차 번호를 쓰던 것: 수리 항목에 측정될 회차 번호를 줌
+
 ## [0.12.20] - 2026-12-15
 
 ### Fixed
@@ -498,7 +504,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.20...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.21...HEAD
+[0.12.21]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.20...v0.12.21
 [0.12.20]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.19...v0.12.20
 [0.12.19]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.18...v0.12.19
 [0.12.18]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.17...v0.12.18
