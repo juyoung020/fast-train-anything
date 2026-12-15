@@ -12,6 +12,14 @@ fn frame_name(f: &Frame) -> String {
     n.replace(';', ":")
 }
 
+pub fn unsymbolized_note(s: &Session) -> Option<String> {
+    let running: Vec<&Frame> = s.cpu.iter().filter(|c| c.state == CpuState::Running).filter_map(|c| c.stack.last()).collect();
+    let bare = running.iter().filter(|f| f.lang != Lang::Python && (f.func.starts_with("+0x") || f.func.starts_with("0x"))).count();
+    (!running.is_empty() && bare * 5 >= running.len()).then(|| format!(
+        "{:.0}% of running CPU samples end in code without symbols (module!+0xRVA): rebuild with debug info and keep it next to the binary. Rust: `[profile.release] debug = \"line-tables-only\"` or CARGO_PROFILE_RELEASE_DEBUG=line-tables-only; MSVC: /Zi with the .pdb beside the .exe; GCC/Clang: -g.",
+        100.0 * bare as f64 / running.len() as f64))
+}
+
 pub fn folded_cpu(s: &Session) -> BTreeMap<String, u64> {
     let mut m = BTreeMap::new();
     for c in &s.cpu {
@@ -155,5 +163,14 @@ mod tests {
         assert!(t.contains(" 66.7%  app!hot"));
         let p = top_paths(&m, 1);
         assert_eq!(p[0].1, 20);
+    }
+
+    #[test]
+    fn frames_without_symbols_get_a_build_hint() {
+        use fta_prof_model::CpuSample;
+        let fr = |func: &str| Frame { module: "app.exe".into(), func: func.into(), file: None, line: None, lang: Lang::Native };
+        let sess = |func: &str| Session { cpu: (0..10).map(|i| CpuSample { ts_ns: i, thread: 1, state: CpuState::Running, stack: vec![fr(func)] }).collect(), ..Default::default() };
+        assert!(unsymbolized_note(&sess("+0x1a2b")).is_some_and(|n| n.contains("line-tables-only")));
+        assert!(unsymbolized_note(&sess("gripper_gap")).is_none());
     }
 }

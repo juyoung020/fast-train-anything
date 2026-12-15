@@ -119,7 +119,7 @@ pub struct BaselineArgs {
     #[arg(help = "precision of the low-precision replay (`truth_lowp/`): f32 | bf16; default one step below the reference dtype")]
     #[arg(long, value_parser = ["f32", "bf16", "f16"])]
     pub lowp: Option<String>,
-    #[arg(long, help = "existing program's own check command, registered as the truth source (.tfa/baseline/oracle.json) when the reference cannot be recorded; runs with FTA_NATIVE_RUN=<native/run>, exit 0 = same computation")]
+    #[arg(long, help = "existing program's own check command, registered as the truth source (.tfa/baseline/oracle.json) when the reference cannot be recorded or is kept in place; runs in the program directory, exit 0 = same computation")]
     pub external_oracle: Option<String>,
 }
 
@@ -389,6 +389,8 @@ pub struct GoNativeArgs {
     #[arg(help = "cap on speed repair rounds after a verified, measured build, counted apart from --max-repairs; without it the loop runs until 3 rounds in a row bring no new best build or the judge stops. 0 = measure once for the report")]
     #[arg(long)]
     pub speed_repairs: Option<usize>,
+    #[arg(long, help = "command that exits 0 when the program computes the same result as the reference (passed to `tfa baseline --external-oracle`)")]
+    pub external_oracle: Option<String>,
 }
 
 #[derive(Args, Debug, Clone)]

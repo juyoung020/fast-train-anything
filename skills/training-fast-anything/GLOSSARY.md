@@ -77,7 +77,8 @@ The shared vocabulary of the user and FTA: one name per thing, used in these sen
 ## Terms
 
 **Reference**: the user's existing training program, frozen; its outputs are the truth.
-**Native rebuild**: the reference uses a framework, so FTA designs a new native program from the spec.
+**Native rebuild**: the reference is Python, so FTA records it and designs a new native program from the spec.
+**In place**: the reference is already native, so it is the program: FTA changes its code on git branch `tfa` under the same measure, judge and repair loop (`.tfa/baseline/program.json`).
 **Native program**: the Rust host and CUDA kernels FTA builds under `native/` from the spec and contract.
 **Spec**: what the reference computes: step functions, state, RNG sites, sizes (`.tfa/baseline/spec.yaml`).
 **Design record**: the project's SPEC.md: glossary and design, what each kernel computes and why, stating only what is true now, each normative claim with a step, and `## Rounds`, one entry per repair round (what changed, what was tried and dropped, the measured result) so later rounds build on kept ones and skip reverted directions (`SPEC.md`).

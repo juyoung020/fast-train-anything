@@ -57,7 +57,7 @@ pub fn python(explicit: Option<&str>) -> String {
     if which("python").is_some() { "python".into() } else { "python3".into() }
 }
 
-fn command(prog: &Path, py: &str) -> Command {
+pub fn command(prog: &Path, py: &str) -> Command {
     if prog.extension().is_some_and(|e| e == "py") {
         let mut c = Command::new(crate::util::resolve_prog(py));
         c.arg(prog);
@@ -103,13 +103,13 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     if entry.is_empty() {
         return Ok(Outcome::fail("empty --entry", "tfa baseline --entry \"python train.py ...\""));
     }
+    if !crate::program::is_recordable(&entry) {
+        return crate::program::baseline(env, a);
+    }
     if let Some(cmd) = a.external_oracle.as_deref() {
         let o = external(env, a, cmd, &entry);
         let _ = crate::bootstrap::bootstrap(&env.project);
         return o;
-    }
-    if crate::native_rec::is_native(&entry) {
-        return crate::native_rec::run(env, a);
     }
     let out = std::path::absolute(env.path(&a.out)).map_err(|e| e.to_string())?;
     let project = std::path::absolute(&env.project).map_err(|e| e.to_string())?;

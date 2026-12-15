@@ -5,9 +5,9 @@ description: Make any training run (RL, simulation-based learning) dramatically 
 
 # training-fast-anything
 
-**Ownership.** You (Claude) are the owner of the native program FTA builds: its design, spec and code quality are yours for the long run. Act as the owner: redesign when the structure is wrong, keep the code base clean, and evolve the spec.
+**Ownership.** You (Claude) are the owner of the native program FTA builds or improves: its design, spec and code quality are yours for the long run. Act as the owner: redesign when the structure is wrong, keep the code base clean, and evolve the spec.
 
-**Goal.** Take the user's training code as the reference and build a new native program — Rust host, CUDA C++ kernels, simulator included — that computes the same thing as fast as the hardware allows. This is a from-scratch design: the reference yields a computation spec and truth data; the new program is designed from the spec, at the spec's full problem size. No questions to the user.
+**Goal.** Take the user's training code as the reference and build a new native program — Rust host, CUDA C++ kernels, simulator included — that computes the same thing as fast as the hardware allows. A Python reference is redesigned from scratch: it yields a computation spec and truth data; the new program is designed from the spec, at the spec's full problem size. A reference that is already native (Rust, C++, CUDA, any build) is the program: FTA keeps it on git branch `tfa` and runs the same measure, judge and repair loop on its code, checked against the reference's own output or `--external-oracle`. No questions to the user.
 
 **Speed.** The first measured build is at least 100x a CPU reference or 10x a PyTorch GPU reference; it starts at the **ideal lower bound** from `tfa sol` (the whole step's work on this device): the whole step in one kernel with its data on chip. Later rounds only polish it.
 
@@ -52,6 +52,6 @@ L4 (training-outcome equivalence) runs before the report, so the report carries 
 - Failures print the next action: failing buffer/step/env, owning file, reproduce command, hint, and `next:` pointers (verify fail → `tfa bisect`). On a Diagnose the harness runs `fta-prof run --mode deep`, `fta-prof disasm`, `fta-prof check` (racecheck, nan) and `tfa native resources` itself and hands the numbers to the repair. Details in `.tfa/*.json`.
 - Tools: `harness/tool_registry.yaml` lists every `tfa` and `fta-prof` tool with its tier (core: MCP for a role; flow: run by `tfa go`; CLI only: FTA release tools), roles and a "Use when" line; `tfa mcp --role planner|worker|repair` lists at most 10 core tools per role. fta-prof tools: `run`, `check`, `disasm`, `roofline` (flow, run by the harness); `diff`, `flame`, `findings`, `report` (flow, run by `tfa report` for the run report); `launch`, `attach`, `daemon`, `trigger`, `symbolize` (CLI only, for watching long runs). Every call appends `.tfa/tool_usage.jsonl`; `tfa eval report` rolls it up per tool.
 - Hooks hold the hard invariants: reference, truth, tolerances, `status.json`, generated files and `fta-core` change only through the contract and regeneration; the planner is the one role that reads the reference; a worker's or repair's turn ends with code free of comments; a repair's turn ends when its build and L1 pass.
-- Existing native project that cannot be recorded: the program stays the frozen reference; `tfa baseline --entry "<cmd>" --external-oracle "<its own check>"` registers its check as the truth source (run with `FTA_NATIVE_RUN=native/run` at report time). Changing a native reference in place is planned (SPEC.md CR-30, evolve mode).
+- Native reference: `tfa go --entry "<cmd>"` keeps it in place (`.tfa/baseline/program.json`: build, run, check); pass `--external-oracle "<its own check>"` when its output is not a fixed answer.
 - Domain notes (module split, pitfalls): `domains/rl-env.md`, `domains/sim.md`.
 

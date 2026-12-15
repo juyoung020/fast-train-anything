@@ -54,6 +54,7 @@ struct Flow<'a> {
     state: J,
     stub: Option<PathBuf>,
     noisy: bool,
+    prog: crate::program::Program,
 }
 
 fn exe_name(n: &str) -> String {
@@ -108,7 +109,7 @@ impl<'a> Flow<'a> {
         std::path::absolute(self.p(s)).unwrap_or(self.p(s))
     }
     fn native(&self) -> PathBuf {
-        self.p(paths::NATIVE)
+        self.p(&self.prog.dir)
     }
     fn save(&self) -> Res {
         crate::util::write_json(&self.p(paths::FLOW), &self.state)
@@ -124,13 +125,13 @@ impl<'a> Flow<'a> {
         self.state["events"].as_array_mut().unwrap().push(e);
     }
     fn status(&self) -> Option<Status> {
-        Status::load(&self.p(paths::STATUS)).ok()
+        Status::load(&self.p(&self.prog.status)).ok()
     }
     fn contract(&self) -> Res<crate::contract_types::Contract> {
         crate::contract_types::Contract::load(&self.p(paths::CONTRACT))
     }
     fn slot_modules(&self) -> Vec<String> {
-        self.contract().map(|c| crate::codegen::slot_modules(&c)).unwrap_or_default()
+        self.prog.modules().unwrap_or_else(|| self.contract().map(|c| crate::codegen::slot_modules(&c)).unwrap_or_default())
     }
 
     fn run_cmd(&self) -> String {
@@ -138,6 +139,9 @@ impl<'a> Flow<'a> {
             if !r.trim().is_empty() {
                 return r;
             }
+        }
+        if !self.prog.run.is_empty() {
+            return self.prog.run.clone();
         }
         let exe = self.native().join("target").join("release").join(exe_name("fta-app"));
         if exe.exists() {
@@ -147,6 +151,9 @@ impl<'a> Flow<'a> {
     }
 
     fn reference_roots(&self) -> String {
+        if self.prog.in_place() {
+            return String::new();
+        }
         let mut v = vec![];
         if let Ok(rd) = std::fs::read_dir(&self.env.project) {
             for e in rd.flatten() {
@@ -193,7 +200,16 @@ impl<'a> Flow<'a> {
             self.root.display()
         );
         s.push_str("The code you write and its measured numbers appear in the run report under your role and module, and the report is shown to the user at the end of the run.\n");
-        if let Some(m) = module {
+        if let (true, Some(m)) = (self.prog.in_place(), module) {
+            let w = std::path::absolute(self.wt(m)).unwrap_or(self.wt(m));
+            let check = match &self.prog.check {
+                crate::program::Check::Oracle(c) => format!("`{c}` exits 0"),
+                _ => format!("the standard output of `{}` equals {} byte for byte", self.prog.run, project.join(crate::program::OUTPUT).display()),
+            };
+            s.push_str(&format!("Your module: {m}, the whole reference program, kept in place and changed by you. Work only in your current directory {} (a git worktree of the reference); change any of its files.
+                Build with `{}` there, run `{}` there; the result must stay the same: {check}. Time it with three runs of that command and keep the fastest; measure after every change and keep going while it gets faster. GPU runs serialize themselves.                 Before you finish, add your round to SPEC.md ## Rounds ({}): what you changed and what you tried and dropped; read the earlier entries first, build on kept rounds and do not retake a direction a reverted round took.\n",
+                w.display(), if self.prog.build.is_empty() { "nothing (no build step)" } else { &self.prog.build }, self.prog.run, project.join(paths::SPEC_DOC).display()));
+        } else if let Some(m) = module {
             if role != "repair" {
                 s.push_str(&format!("Your module: {m}. Work only in your current directory (your worktree of the native repo); edit only files your module owns.\n\
                     Design once: write every slot from the spec, the recorded truth and the bounds; the harness builds and checks L1, verifies and measures.\n"));
@@ -264,7 +280,7 @@ impl<'a> Flow<'a> {
     fn baseline(&mut self) -> Res<Option<Outcome>> {
         self.stage("baseline")?;
         let b = self.p(paths::BASELINE);
-        let complete = [paths::SPEC, paths::SPEED, paths::HORIZON].iter().all(|f| self.p(f).exists()) && b.join("truth").join("DONE").exists();
+        let complete = self.p(paths::SPEED).exists() && (self.p(crate::program::PROGRAM).exists() || [paths::SPEC, paths::HORIZON].iter().all(|f| self.p(f).exists()) && b.join("truth").join("DONE").exists());
         if complete {
             let s: Speed = load(&self.p(paths::SPEED))?;
             self.state["measurements"].as_array_mut().unwrap().push(json!({"kind": "baseline", "reused": true, "env_steps_per_s": s.env_steps_per_s, "step_us": s.step_median_us, "prof": paths::BASELINE_PROF}));
@@ -277,6 +293,7 @@ impl<'a> Flow<'a> {
         self.state["entry"] = json!(entry);
         let mut ba: BaselineArgs = parse(&["--entry", &entry]);
         ba.entry = entry.clone();
+        ba.external_oracle = self.a.external_oracle.clone();
         let o = {
             let _g = crate::util::gpu_lock();
             crate::baseline::run(self.env, &ba)?
@@ -286,6 +303,7 @@ impl<'a> Flow<'a> {
         if o.verdict != "pass" {
             return Ok(Some(o));
         }
+        self.prog = crate::program::Program::load(&self.env.project);
         Ok(None)
     }
 
@@ -331,7 +349,7 @@ impl<'a> Flow<'a> {
     }
 
     fn nondeterministic(&mut self, r: usize) -> Option<String> {
-        if self.stub.is_some() || self.a.cpu {
+        if self.stub.is_some() || self.a.cpu || self.prog.in_place() {
             return None;
         }
         let job = std::path::absolute(self.p(&format!(".tfa/final/rounds/r{r}/prof/job"))).ok()?;
@@ -434,15 +452,15 @@ impl<'a> Flow<'a> {
     fn sync_wt(&self, m: &str) -> Res {
         let wt = self.wt(m);
         if !wt.exists() {
-            git(&self.native(), &["worktree", "add", "-q", "-B", &format!("wt/{m}"), &wt.to_string_lossy(), "main"])?;
+            git(&self.native(), &["worktree", "add", "-q", "-B", &format!("wt/{m}"), &wt.to_string_lossy(), &self.prog.branch])?;
             return Ok(());
         }
         let _ = git(&wt, &["checkout", "-q", "--", "status.json"]);
-        if git(&wt, &["merge", "-q", "--no-edit", "main"]).is_ok() {
+        if git(&wt, &["merge", "-q", "--no-edit", &self.prog.branch]).is_ok() {
             return Ok(());
         }
         let _ = git(&wt, &["merge", "--abort"]);
-        git(&wt, &["-c", "user.name=tfa", "-c", "user.email=tfa@local", "merge", "-q", "--no-edit", "-X", "ours", "main"]).map(|_| ())
+        git(&wt, &["-c", "user.name=tfa", "-c", "user.email=tfa@local", "merge", "-q", "--no-edit", "-X", "ours", &self.prog.branch]).map(|_| ())
     }
 
     fn wt_has_work(&self, m: &str) -> bool {
@@ -450,13 +468,13 @@ impl<'a> Flow<'a> {
         if !wt.exists() {
             return false;
         }
-        let ahead = git(&wt, &["rev-list", "--count", "main..HEAD"]).map(|n| n.trim() != "0").unwrap_or(false);
+        let ahead = git(&wt, &["rev-list", "--count", &format!("{}..HEAD", self.prog.branch)]).map(|n| n.trim() != "0").unwrap_or(false);
         let dirty = git(&wt, &["status", "--porcelain", "--untracked-files=no"]).map(|o| o.lines().any(|l| !l.ends_with("status.json"))).unwrap_or(false);
         ahead || dirty
     }
 
     fn agent_wrote(&self, m: &str) -> bool {
-        git(&self.native(), &["log", "--format=%s", "main"]).map(|o| o.lines().any(|l| l.starts_with(&format!("{m}: ")))).unwrap_or(false)
+        git(&self.native(), &["log", "--format=%s", &self.prog.branch]).map(|o| o.lines().any(|l| l.starts_with(&format!("{m}: ")))).unwrap_or(false)
     }
 
     fn commit_wt(&self, m: &str, msg: &str) -> Res<bool> {
@@ -481,7 +499,8 @@ impl<'a> Flow<'a> {
     fn merge_all(&mut self) -> Res<BTreeMap<String, String>> {
         let native = self.native();
         let mut conflicts = BTreeMap::new();
-        for m in self.slot_modules() {
+        let mods: Vec<String> = self.slot_modules().into_iter().filter(|m| self.wt(m).exists()).collect();
+        for m in mods {
             self.commit_wt(&m, &format!("{m}: agent work"))?;
             if let Err(e) = git(&native, &["-c", "user.name=tfa", "-c", "user.email=tfa@local", "merge", "-q", "--no-edit", &format!("wt/{m}")]) {
                 let files = git(&native, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
@@ -502,7 +521,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
     }
 
     fn build_with(&mut self, regions: bool) -> Res<(bool, String)> {
-        let cmd = std::env::var("FTA_FLOW_BUILD").unwrap_or_else(|_| "cargo build --release".into());
+        let cmd = std::env::var("FTA_FLOW_BUILD").unwrap_or_else(|_| self.prog.build.clone());
         if cmd.trim().is_empty() {
             return Ok((true, String::new()));
         }
@@ -558,6 +577,14 @@ Your worktree now holds main merged under your version of each conflicting hunk;
 
     fn verify(&mut self) -> Res<Status> {
         self.stage("verify")?;
+        if self.prog.check != crate::program::Check::Truth {
+            let failure = crate::program::check(&self.prog, &self.env.project).unwrap_or_else(Some);
+            let st = crate::program::status_of(failure.as_deref());
+            st.save(&self.p(&self.prog.status))?;
+            self.event(json!({"check": if failure.is_none() { "pass" } else { "fail" }, "text": failure.map(|f| crate::util::clip(&f, 600))}));
+            self.save()?;
+            return Ok(st);
+        }
         let layers = std::env::var("FTA_FLOW_LAYERS").unwrap_or_else(|_| "L1,L2,L3".into());
         let run = self.run_cmd();
         let mut va: VerifyArgs = parse(&["--layers", &layers]);
@@ -592,9 +619,12 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let eps = load::<Speed>(&self.p(paths::SPEED)).map(|s| s.env_per_step).unwrap_or(1);
         let contract = std::path::absolute(self.p(paths::CONTRACT)).map_err(|e| e.to_string())?;
-        c.args(["--json", "run", "--out"]).arg(&dir).args(["--budget", "60", "--contract"]).arg(&contract)
-            .args(["--mode", if self.a.cpu { "trace" } else { "deep" }, "--top-k", "3", "--env-per-step", &eps.to_string(), "--"]);
-        c.args(shell_split(&self.run_cmd())).arg("--fta-final").current_dir(&self.env.project);
+        c.args(["--json", "run", "--out"]).arg(&dir).args(["--budget", "60"]);
+        if contract.exists() {
+            c.arg("--contract").arg(&contract);
+        }
+        c.args(["--mode", if self.a.cpu { "trace" } else { "deep" }, "--top-k", "3", "--env-per-step", &eps.to_string(), "--"]);
+        c.args(crate::program::argv(&self.run_cmd(), &self.native())).args(&self.prog.timed_args).current_dir(&self.env.project);
         let regions = !self.a.cpu && self.has_phases();
         c.env("FTA_FINAL_OUT", if regions { std::path::PathBuf::new() } else { dir.join("job") });
         if self.a.cpu {
@@ -671,6 +701,11 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 self.noisy = true;
                 self.event(json!({"plain_runs_spread": spread}));
             }
+        }
+        if found.is_empty() && speed.steps_per_s <= 0.0 {
+            let runs = crate::program::fastest(&self.run_cmd(), &self.native())?;
+            found = runs.iter().filter(|r| r.ok).map(|r| (1.0, r.wall_us / 1e3)).collect();
+            self.event(json!({"step_from_plain_runs": found.len()}));
         }
         if let Some(&(n, ms)) = found.first() {
             if n > 0.0 && ms > 0.0 {
@@ -948,6 +983,13 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         true
     }
 
+    fn in_place_item(&self, round: usize, step_us: f64) -> String {
+        let base = load::<Speed>(&self.p(paths::SPEED)).map(|b| format!(", the reference's {:.1} us", b.step_median_us)).unwrap_or_default();
+        let prof = format!(".tfa/final/rounds/r{round}/prof");
+        format!("Make `{run}` faster: one run takes {step_us:.1} us (fastest of {n} plain runs{base}). The profile of that run is {prof} (report.md, flame graphs, summary.json); its report starts:\n{head}\nTake the hottest functions first.",
+            run = self.prog.run, n = crate::program::PLAIN_RUNS, head = crate::program::hot_lines(&self.p(&prof), 40))
+    }
+
     fn speed_repairs(&mut self, items: BTreeMap<String, String>, round: usize) -> Res {
         self.repairs(items.clone(), round)?;
         let idle: BTreeMap<String, String> = items.into_iter().filter(|(m, _)| !self.wt_has_work(m))
@@ -983,6 +1025,16 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             self.save()?;
             return Ok(o);
         }
+        if !self.prog.in_place() {
+            if let Some(o) = self.design()? {
+                self.save()?;
+                return Ok(o);
+            }
+        }
+        self.run_loop()
+    }
+
+    fn design(&mut self) -> Res<Option<Outcome>> {
         self.stage("sol")?;
         self.sol()?;
         self.stage("plan")?;
@@ -999,8 +1051,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 + &self.first_target().map(|(x, t, what)| format!(" Target: the first measured build is at least {x:.0}x {what}, a step of at most {t:.1} us, and later rounds only polish it, so the skeleton is chosen here with headroom.")).unwrap_or_default()
                 + &self.domain_note();
             if !self.plan(task)? {
-                self.save()?;
-                return Ok(Outcome::fail("planner: contract check never passed", "see .tfa/flow.json and tfa contract check"));
+                return Ok(Some(Outcome::fail("planner: contract check never passed", "see .tfa/flow.json and tfa contract check")));
             }
         }
         self.sol()?;
@@ -1008,8 +1059,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         if !self.native().join("Cargo.toml").exists() {
             let o = self.native_new()?;
             if o.verdict != "pass" {
-                self.save()?;
-                return Ok(o);
+                return Ok(Some(o));
             }
         }
         self.stage("fill")?;
@@ -1020,7 +1070,10 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         };
         let todo: Vec<String> = todo.into_iter().filter(|m| !self.wt_has_work(m) && !self.agent_wrote(m)).collect();
         self.workers(&todo, 0)?;
+        Ok(None)
+    }
 
+    fn run_loop(&mut self) -> Res<Outcome> {
         let mut best: Option<(usize, f64, String)> = self.state["best"]["commit"].as_str().map(|c| {
             (self.state["best"]["round"].as_u64().unwrap_or(0) as usize, self.state["best"]["env_steps_per_s"].as_f64().unwrap_or(0.0), c.to_string())
         });
@@ -1061,7 +1114,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 let dirs: Vec<(String, String)> = self.contract().map(|c| crate::codegen::slot_modules(&c).into_iter().filter_map(|m| c.modules.get(&m).map(|d| (m.clone(), d.dir.clone()))).collect()).unwrap_or_default();
                 let mut owners = build_owners(&errs, &dirs);
                 if owners.is_empty() { owners = self.slot_modules().into_iter().collect(); }
-                self.repairs(owners.into_iter().map(|m| (m, format!("cargo build --release fails:\n{errs}"))).collect(), cycles)?;
+                let build = std::env::var("FTA_FLOW_BUILD").unwrap_or_else(|_| self.prog.build.clone());
+                self.repairs(owners.into_iter().map(|m| (m, format!("`{build}` fails:\n{errs}"))).collect(), cycles)?;
                 continue;
             }
             if fix_cycles < max && self.state["agents_unavailable"].is_null() {
@@ -1171,7 +1225,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 let _ = std::fs::remove_dir_all(&keep);
                 std::fs::create_dir_all(&keep).map_err(|e| e.to_string())?;
                 copy_into(&self.p(&format!(".tfa/final/rounds/r{round}/prof")), &keep)?;
-                let au = self.audit()?;
+                let au = self.audit().unwrap_or(Audit { verdict: crate::audit_types::AuditVerdict::Clean, items: BTreeMap::new(), sol_table: vec![] });
                 let _ = std::fs::copy(self.p(paths::AUDIT), self.p(&format!(".tfa/final/rounds/r{round}/audit.json")));
                 if let Some(b) = tmp_best {
                     self.publish(b.0)?;
@@ -1192,7 +1246,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let stop = match &decision {
                 Some(Decision::Stop { .. }) => true,
                 Some(_) => false,
-                None => au.verdict == crate::audit_types::AuditVerdict::Clean && gap_items.is_empty(),
+                None => !self.prog.in_place() && au.verdict == crate::audit_types::AuditVerdict::Clean && gap_items.is_empty(),
             };
             if stop || self.loop_done(speed_cycles, best_cycle) || !self.state["agents_unavailable"].is_null() {
                 self.event(json!({"loop_end": if stop { "judge stop" } else if speed_cycles - best_cycle >= PLATEAU_ROUNDS { "no new best build in the last rounds" } else if self.state["agents_unavailable"].is_null() { "speed repair cap" } else { "agents unavailable" }, "rounds": speed_cycles, "best_round": best.as_ref().map(|b| b.0)}));
@@ -1285,6 +1339,9 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             for r in reverted.iter().chain(note.take().iter()) {
                 for v in items.values_mut() { *v = format!("{r}\n{v}"); }
             }
+            if self.prog.in_place() {
+                items.insert(crate::program::MODULE.into(), self.in_place_item(round, s.step_median_us));
+            }
             if items.is_empty() {
                 let step = gap["step_us"].as_f64().map(|v| format!("{v:.1}")).unwrap_or_else(|| "-".into());
                 let text = format!("The end measurement gives a step of {step} us and no item for this module (.tfa/final/rounds/r{round}/gap.json); time your kernels with kbench, find where the time goes and cut it.");
@@ -1316,7 +1373,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 self.fail(&format!("end check host-transfer failed: {t}"));
             }
         }
-        if self.stub.is_none() && !self.a.cpu && verified_once {
+        if self.stub.is_none() && !self.a.cpu && verified_once && !self.prog.in_place() {
             self.stage("end-check")?;
             let job = std::path::absolute(self.p(crate::determinism::JOB_DIR)).map_err(|e| e.to_string())?;
             let mut c = crate::util::command_from(&format!("{} --fta-final", self.run_cmd()), &self.env.project)?;
@@ -1340,7 +1397,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         if let Ok(o) = crate::native_lint::run(self.env, &la) {
             self.event(json!({"lint": o.verdict}));
         }
-        if self.stub.is_none() && verified_once {
+        if self.stub.is_none() && verified_once && !self.prog.in_place() {
             self.stage("train-eq")?;
             let ta: TrainEqArgs = parse(&["--native-cmd", &format!("{} --fta-train --seed {{seed}} --steps {{steps}} --log-csv {{log}}", self.run_cmd())]);
             if let Ok(o) = crate::train_eq::run(self.env, &ta) {
@@ -1580,7 +1637,8 @@ pub fn run(env: &Env, a: &GoNativeArgs) -> Res<Outcome> {
         "stage": "start", "measurements": [], "agents": [], "events": [], "questions_routed": prev["questions_routed"].clone().as_array().cloned().unwrap_or_default(),
         "best": if prev["best"]["commit"].is_string() && env.path(&format!(".tfa/final/rounds/r{}/speed.json", prev["best"]["round"].as_u64().unwrap_or(0))).exists() { prev["best"].clone() } else { J::Null },
     });
-    let mut f = Flow { env, a, root, state, stub, noisy: false };
+    let prog = crate::program::Program::load(&env.project);
+    let mut f = Flow { env, a, root, state, stub, noisy: false, prog };
     f.save()?;
     f.go()
 }

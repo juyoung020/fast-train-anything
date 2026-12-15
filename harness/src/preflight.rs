@@ -163,7 +163,7 @@ impl Ctx {
 
     fn go(&self, p: &P, cpu: bool, max_repairs: usize, speed_repairs: usize) -> Res<(Outcome, J)> {
         let env = Env { project: p.dir.clone(), root: Some(self.root.clone()), json: false };
-        let a = GoNativeArgs { entry: None, cpu, agents: format!("stub:{}", p.stub.display()), max_parallel: 4, max_repairs, speed_repairs: Some(speed_repairs) };
+        let a = GoNativeArgs { entry: None, cpu, agents: format!("stub:{}", p.stub.display()), max_parallel: 4, max_repairs, external_oracle: None, speed_repairs: Some(speed_repairs) };
         let o = crate::agent_native::run(&env, &a)?;
         Ok((o, rd(&p.dir.join(".tfa/flow.json"))))
     }

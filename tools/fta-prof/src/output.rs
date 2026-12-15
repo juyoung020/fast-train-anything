@@ -177,6 +177,9 @@ pub fn report_md(b: &Bundle) -> String {
         o += &format!("- Confidence: {}; recording (hold) phase {:.1} s; {:.2} steps/s ({}){}\n", b.run.confidence, b.run.hold_s, b.run.steps_per_s, b.run.steps_source,
             b.run.env_per_step.map(|n| format!(", {:.0} env-steps/s", b.run.steps_per_s * n as f64)).unwrap_or_default());
     }
+    if let Some(n) = crate::flame::unsymbolized_note(s) {
+        o += &format!("- Symbols: {n}\n");
+    }
     if !b.run.gpu_other_processes.is_empty() {
         o += &format!("- Other GPU processes: {}\n", b.run.gpu_other_processes.iter().map(|p| format!("{} {} ({})", p["pid"], p["name"].as_str().unwrap_or(""), p["kind"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(", "));
     }

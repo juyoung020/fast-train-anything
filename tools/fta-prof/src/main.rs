@@ -146,9 +146,10 @@ fn real_main(a: &Args, js: bool) -> Result<(), String> {
             std::fs::write(dir.join(file), fta_prof::flame::svg(&f, if a.has("gpu") { "GPU time" } else { "CPU samples" }, unit)).map_err(|e| e.to_string())?;
             let top = fta_prof::flame::top_paths(&f, a.num("top", 15.0)? as usize);
             let tree = fta_prof::flame::tree_text(&f, a.num("depth", 12.0)? as usize, a.num("min-pct", 1.0)?);
-            let v = json!({"verdict": "info", "unit": unit, "total": f.values().sum::<u64>(), "svg": dir.join(file).display().to_string(),
+            let note = if a.has("gpu") { None } else { fta_prof::flame::unsymbolized_note(&s) };
+            let v = json!({"verdict": "info", "unit": unit, "total": f.values().sum::<u64>(), "svg": dir.join(file).display().to_string(), "note": note,
                 "top_paths": top.iter().map(|(p, n, pct)| json!({"stack": output::clip(p, 600), "weight": n, "pct": pct})).collect::<Vec<_>>(), "tree": output::clip(&tree, 12_000)});
-            emit(js, &v, || format!("{tree}\ntop paths:\n{}\nsvg: {}", top.iter().map(|(p, n, pct)| format!("{pct:5.1}% {n:>8}  {p}")).collect::<Vec<_>>().join("\n"), dir.join(file).display()));
+            emit(js, &v, || format!("{}{tree}\ntop paths:\n{}\nsvg: {}", note.as_ref().map(|n| format!("note: {n}\n")).unwrap_or_default(), top.iter().map(|(p, n, pct)| format!("{pct:5.1}% {n:>8}  {p}")).collect::<Vec<_>>().join("\n"), dir.join(file).display()));
         }
 
         "report" => {

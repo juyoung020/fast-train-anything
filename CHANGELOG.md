@@ -6,6 +6,23 @@
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-16
+
+### Changed
+- 이미 네이티브인 원본(Rust·C++·CUDA, 빌드 방식 무관)은 새로 짓지 않고 그 자리에서 고침: `tfa go --entry "<명령>"`이 원본을 git 브랜치 `tfa`에 두고, 루트 빌드 파일(Cargo.toml·CMakeLists.txt·Makefile)로 빌드하고, 실행 3번 중 가장 빠른 시간을 재고, 원본 출력(또는 `--external-oracle` 검사)을 정답으로 기록한 뒤 같은 측정 → 판정 → 수리 → 되돌리기 루프를 모듈 `program` 하나로 돌림. 설계 단계(계획·생성·채우기)는 건너뜀
+- `tfa go` 흐름의 프로그램 위치·브랜치·빌드·실행·검사를 `.tfa/baseline/program.json` 하나로 묶음(`native/`·`main`·`cargo build --release`·`--fta-final`이 박혀 있던 곳들)
+- 진입 명령이 `target/release/<이름>`이면 그 바이너리만 빌드(`cargo build --release --bin <이름>`), 진입 명령의 상대 경로는 프로젝트 폴더 기준
+- `fta-final` 스텝 줄을 찍지 않는 프로그램은 실행 한 번을 스텝 하나로 잼
+- `tfa go --external-oracle` 추가(시작 측정으로 넘김)
+
+### Removed
+- C++ 원본 기록기(`native_rec`, CMake·GCC·DWARF 함수 훅, 약 1,500줄)와 `gimli`·`object` 의존성: 네이티브 원본은 이제 기록해서 새로 짓지 않고 그 자리에서 고침
+
+### Fixed
+- 이미 네이티브인 원본에서 `tfa go`가 개선 루프에 들어가지 못하고 "새로 짓기만 된다"로 멈춤
+- `fta-prof flame`·report가 기호 없는 실행 파일에서 주소만 보여 줌: 실행 중 표본의 20 % 이상이 기호 없는 코드면 디버그 정보를 켜는 빌드 방법을 같이 알려 줌
+- 작업 트리가 아직 없는 모듈을 병합하려다 충돌로 잡던 것
+
 ## [0.12.25] - 2026-12-15
 
 ### Changed
@@ -566,7 +583,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.25...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.25...v0.13.0
 [0.12.25]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.24...v0.12.25
 [0.12.24]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.23...v0.12.24
 [0.12.23]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.22...v0.12.23
