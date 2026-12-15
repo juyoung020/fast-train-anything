@@ -1,4 +1,3 @@
-# Placement of ontology/cards/policy.md techniques (Task E1, policy). Format: harness/src/placement_types.rs
 - id: offline-weight-repack
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] Weights live in the arena in the kernel''s read order (per-layer tiles, plus the transposed view backward needs); the optimizer updates that packed buffer in place, so there is never a per-step repack.'

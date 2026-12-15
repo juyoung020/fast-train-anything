@@ -1,8 +1,3 @@
-# Dev helper (not shipped, Windows x64): re-derive the CPython 3.10–3.12 struct offsets that
-# src/pyframes.rs `static_offsets` hard-codes, by searching this interpreter's own memory for
-# known pointers/values. Run it with the target interpreter and compare with the table.
-# Reads go through ReadProcessMemory (a foreign call: no Python frame is pushed while reading,
-# and wild pointers cannot crash the probe).
 import ctypes, struct, sys, threading, time
 
 P = ctypes.c_void_p
@@ -42,13 +37,12 @@ th.join()
 
 def callee():
     me = sys._getframe()
-    # read inline (no helper call), so the thread's current frame is this one
     k32.ReadProcessMemory(HP, ts, BUF, 512, ctypes.byref(N))
     tsb = BUF.raw[:512]
     if v == (3, 10):
         return {"ts.frame": [o for o in range(0, 505, 8) if struct.unpack_from("<Q", tsb, o)[0] == id(me)],
                 "fr.f_back": find_q(id(me), id(me.f_back), 128), "fr.f_code": find_q(id(me), id(me.f_code), 128)}
-    mi = struct.unpack_from("<Q", ctypes.string_at(id(me) + 24, 8))[0]          # PyFrameObject.f_frame
+    mi = struct.unpack_from("<Q", ctypes.string_at(id(me) + 24, 8))[0]
     ci = struct.unpack_from("<Q", ctypes.string_at(id(me.f_back) + 24, 8))[0]
     cf = []
     for o in range(0, 505, 8):
@@ -71,7 +65,6 @@ out["str ascii header"] = sys.getsizeof("") - 1
 out["str compact header"] = sys.getsizeof("Ā") - 4
 print(out)
 
-# GIL state: (locked int == 1, last_holder == this tstate) while this thread runs Python.
 def gil_probe():
     hits = []
     def scan_gil(base, n, tag):

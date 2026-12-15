@@ -19,7 +19,6 @@ THETA_LIMIT = 12 * 2 * math.pi / 360
 X_LIMIT = 2.4
 MAX_STEPS = 500
 
-
 def cartpole_step(state, action):
     x, x_dot, theta, theta_dot = state[:, 0], state[:, 1], state[:, 2], state[:, 3]
     force = np.where(action == 1, FORCE_MAG, -FORCE_MAG)
@@ -29,18 +28,15 @@ def cartpole_step(state, action):
     xacc = temp - POLEMASS_LENGTH * thetaacc * costheta / TOTAL_MASS
     return np.stack([x + TAU * x_dot, x_dot + TAU * xacc, theta + TAU * theta_dot, theta_dot + TAU * thetaacc], axis=1)
 
-
 def mlp_forward(w1, b1, w2, b2, w3, b3, x):
     h1 = np.tanh(x @ w1 + b1)
     h2 = np.tanh(h1 @ w2 + b2)
     return h2 @ w3 + b3, h1, h2
 
-
 def mlp_backward(w2, w3, x, h1, h2, dout):
     dz2 = (dout @ w3.T) * (1 - h2 * h2)
     dz1 = (dz2 @ w2.T) * (1 - h1 * h1)
     return x.T @ dz1, dz1.sum(0), h1.T @ dz2, dz2.sum(0), h2.T @ dout, dout.sum(0)
-
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -58,7 +54,7 @@ def main():
     rng = np.random.default_rng(a.seed)
 
     params = []
-    for n_out in (2, 1):  # actor, critic
+    for n_out in (2, 1):
         for i, o in ((4, H), (H, H), (H, n_out)):
             bound = 1.0 / math.sqrt(i)
             params.append(rng.uniform(-bound, bound, size=(i, o)).astype(np.float32))
@@ -158,7 +154,6 @@ def main():
             print(f"iter={it} global_step={step} episodic_return={ret_mean:.2f} loss={loss:.4f} sps={sps:.0f}", flush=True)
     if log:
         f.close()
-
 
 if __name__ == "__main__":
     main()

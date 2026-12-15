@@ -5,8 +5,6 @@ version.workspace = true
 license.workspace = true
 description = "CUDA injection library for fta-prof deep mode (range profiler + PC sampling on selected kernels)"
 
-# Separate crate so that `InitializeInjection` (also exported by fta-gpu-trace) never lands in an rlib
-# that fta-prof links.
 [lib]
 name = "fta_gpu_metrics_inject"
 crate-type = ["cdylib"]

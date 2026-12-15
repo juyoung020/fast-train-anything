@@ -1,6 +1,3 @@
-# Benchmark fixture (not shipped): fixed amount of pure-Python work on the main thread plus a
-# thread that sleeps in short slices; prints the work's elapsed seconds.
-# With FTA_FIXTURE_GATE set, the timed work starts after one line on stdin.
 import os, sys, threading, time
 
 def hot_python_function(n):

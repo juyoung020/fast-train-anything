@@ -24,41 +24,35 @@ import time
 
 import numpy as np
 
-# ----------------------------------------------------------------------------- physics constants
-ARENA = 1.0            # walls at x, y = +-ARENA
+ARENA = 1.0
 R_PUSHER = 0.08
 R_BOX = 0.12
 M_PUSHER = 1.0
 M_BOX = 2.0
-F_MAX = 12.0           # pusher force per action unit
-PUSHER_DAMP = 3.0      # linear damping on the pusher [N s/m]
-K_CONTACT = 2000.0     # penalty stiffness
-C_CONTACT = 20.0       # penalty damping (only while approaching)
-MU_CONTACT = 0.4       # pusher-box Coulomb friction
-MU_GROUND = 0.3        # box ground friction
+F_MAX = 12.0
+PUSHER_DAMP = 3.0
+K_CONTACT = 2000.0
+C_CONTACT = 20.0
+MU_CONTACT = 0.4
+MU_GROUND = 0.3
 G = 9.81
-V_SLIP = 0.05          # tanh regularization speed for friction
+V_SLIP = 0.05
 DT = 0.0125
 SUBSTEPS = 4
 MAX_STEPS = 200
 GOAL_TOL = 0.1
 OBS_DIM = 12
 ACT_DIM = 2
-# state layout [n, 10] f64: pusher p(2) v(2), box q(2) u(2), goal g(2)
-
-
-# ----------------------------------------------------------------------------- environment
 
 def wall_force(pos, vel, radius):
     """Penalty force from the four walls on disks at pos [n,2] with vel [n,2]."""
     f = np.zeros_like(pos)
     for sign in (1.0, -1.0):
-        pen = sign * pos + radius - ARENA                      # >0 when past the wall on that side
-        vn = sign * vel                                        # speed into the wall
+        pen = sign * pos + radius - ARENA
+        vn = sign * vel
         fn = np.where(pen > 0, K_CONTACT * pen + C_CONTACT * np.maximum(vn, 0.0), 0.0)
         f -= sign * fn
     return f
-
 
 def contact_force(p, v, q, u):
     """Pusher-box disk contact: force on the box [n,2] (the pusher gets the opposite) and penetration [n]."""
@@ -66,14 +60,13 @@ def contact_force(p, v, q, u):
     dist = np.sqrt((d * d).sum(axis=1))
     n = d / np.maximum(dist, 1e-9)[:, None]
     pen = R_PUSHER + R_BOX - dist
-    rel = u - v                                                # box velocity relative to pusher
+    rel = u - v
     vn = (rel * n).sum(axis=1)
     fn = np.where(pen > 0, np.maximum(K_CONTACT * pen - C_CONTACT * np.minimum(vn, 0.0), 0.0), 0.0)
     t = np.stack([-n[:, 1], n[:, 0]], axis=1)
     vt = (rel * t).sum(axis=1)
     ft = -MU_CONTACT * fn * np.tanh(vt / V_SLIP)
     return fn[:, None] * n + ft[:, None] * t, pen
-
 
 def physics_step(state, action):
     """One control step (SUBSTEPS semi-implicit Euler substeps) for every env. action [n,2] f32 in any range (clipped)."""
@@ -91,11 +84,9 @@ def physics_step(state, action):
         q = q + DT * u
     return np.concatenate([p, v, q, u, g], axis=1)
 
-
 def goal_dist(state):
     d = state[:, 4:6] - state[:, 8:10]
     return np.sqrt((d * d).sum(axis=1))
-
 
 def reward_and_done(prev_state, state, t):
     """Potential-based progress reward, small reach shaping and time cost, success bonus; (reward f32, terminated, truncated)."""
@@ -105,7 +96,6 @@ def reward_and_done(prev_state, state, t):
     success = dist < GOAL_TOL
     reward = 10.0 * progress - 0.05 * reach - 0.01 + 5.0 * success
     return reward.astype(np.float32), success, t >= MAX_STEPS
-
 
 def reset_done(state, t, done, rng):
     """Auto-reset done envs: pusher, box and goal positions ~ U(-0.7, 0.7)^2 each (one draw [n,6]), velocities 0.
@@ -119,23 +109,15 @@ def reset_done(state, t, done, rng):
         state[done] = fresh
     return state, np.where(done, 0, t)
 
-
 def observe(state):
     """[p, v, box - p, u, goal - box, goal - p] as f32."""
     p, v, q, u, g = state[:, 0:2], state[:, 2:4], state[:, 4:6], state[:, 6:8], state[:, 8:10]
     return np.concatenate([p, v, q - p, u, g - q, g - p], axis=1).astype(np.float32)
 
-
-# ----------------------------------------------------------------------------- networks
-# params: one flat f32 vector. Packing order (row-major, x @ W + b):
-#   actor  W1[obs,h] b1[h] W2[h,h] b2[h] W3[h,act] b3[act]  log_std[act]
-#   critic W1[obs,h] b1[h] W2[h,h] b2[h] W3[h,1]   b3[1]
-
 def layer_shapes(hidden):
     a = [(OBS_DIM, hidden), (hidden,), (hidden, hidden), (hidden,), (hidden, ACT_DIM), (ACT_DIM,), (ACT_DIM,)]
     c = [(OBS_DIM, hidden), (hidden,), (hidden, hidden), (hidden,), (hidden, 1), (1,)]
     return a + c
-
 
 def unpack(params, hidden):
     views, off = [], 0
@@ -144,7 +126,6 @@ def unpack(params, hidden):
         views.append(params[off:off + n].reshape(s))
         off += n
     return views
-
 
 def init_params(hidden, rng):
     """nn.Linear default init (U(+-1/sqrt(fan_in)) per tensor, one draw each); actor output layer scaled by 0.01; log_std = 0."""
@@ -159,15 +140,12 @@ def init_params(hidden, rng):
         parts.append(w * np.float32(0.01) if i in (4, 5) else w)
     return np.concatenate([p.ravel() for p in parts])
 
-
 def mlp(x, w1, b1, w2, b2, w3, b3):
     h1 = np.tanh(x @ w1 + b1)
     h2 = np.tanh(h1 @ w2 + b2)
     return h1, h2, h2 @ w3 + b3
 
-
 LOG_2PI = math.log(2 * math.pi)
-
 
 def policy_forward(params, obs, hidden):
     """Rollout forward: action mean [n, act], log_std [act], value [n]."""
@@ -176,16 +154,12 @@ def policy_forward(params, obs, hidden):
     _, _, v = mlp(obs, *p[7:])
     return mean, p[6], v[:, 0]
 
-
 def sample_action(mean, log_std, rng):
     """Diagonal Gaussian sample a = mean + std * eps (eps one standard_normal [n, act]); returns (action, log_prob)."""
     eps = rng.standard_normal(mean.shape).astype(np.float32)
     action = mean + np.exp(log_std) * eps
     logp = (-0.5 * eps * eps - log_std - 0.5 * LOG_2PI).sum(axis=1)
     return action, logp.astype(np.float32)
-
-
-# ----------------------------------------------------------------------------- PPO
 
 def gae(rewards, dones, values, gamma, lam):
     """rewards, dones [T, n]; values [T+1, n] (last row = value of the obs after the rollout)."""
@@ -199,14 +173,12 @@ def gae(rewards, dones, values, gamma, lam):
         adv[t] = last
     return adv, adv + values[:t_len]
 
-
 def mlp_forward_train(params, obs, hidden):
     """Minibatch forward of both nets, keeping the activations for the backward pass."""
     p = unpack(params, hidden)
     ah1, ah2, mean = mlp(obs, *p[:6])
     ch1, ch2, v = mlp(obs, *p[7:])
     return mean, p[6], v[:, 0], ah1, ah2, ch1, ch2
-
 
 def ppo_loss(mean, log_std, v, act, old_logp, adv, ret, hp):
     """Clipped PPO loss for one minibatch: (stats[loss, pg, v, entropy, approx_kl], dloss/dmean, dloss/dlog_std, dloss/dvalue)."""
@@ -235,7 +207,6 @@ def ppo_loss(mean, log_std, v, act, old_logp, adv, ret, hp):
     stats = np.array([loss, pg_loss, v_loss, entropy, approx_kl], dtype=np.float32)
     return stats, dmean.astype(np.float32), dlog_std.astype(np.float32), dv.astype(np.float32)
 
-
 def mlp_backward(params, obs, ah1, ah2, ch1, ch2, dmean, dlog_std, dv, hidden):
     """d(loss)/d(params) from the output gradients (same packing as params)."""
     aw1, ab1, aw2, ab2, aw3, ab3, _, cw1, cb1, cw2, cb2, cw3, cb3 = unpack(params, hidden)
@@ -252,12 +223,10 @@ def mlp_backward(params, obs, ah1, ah2, ch1, ch2, dmean, dlog_std, dv, hidden):
     grads = back(obs, ah1, ah2, aw2, aw3, dmean) + [dlog_std] + back(obs, ch1, ch2, cw2, cw3, dv[:, None])
     return np.concatenate([g.ravel() for g in grads]).astype(params.dtype)
 
-
 def clip_grad_norm(grad, max_norm):
     """torch.nn.utils.clip_grad_norm_: g *= min(max_norm / (||g|| + 1e-6), 1)."""
     norm = np.sqrt((grad.astype(np.float32) ** 2).sum(dtype=np.float32))
     return grad * np.float32(min(max_norm / (norm + 1e-6), 1.0))
-
 
 def adam_update(params, grad, m, v, step, lr, hp):
     """torch.optim.Adam update (step counts from 1)."""
@@ -269,9 +238,6 @@ def adam_update(params, grad, m, v, step, lr, hp):
     denom = np.sqrt(v) / np.float32(math.sqrt(bc2)) + np.float32(eps)
     params = params - np.float32(lr / bc1) * m / denom
     return params.astype(np.float32), m.astype(np.float32), v.astype(np.float32)
-
-
-# ----------------------------------------------------------------------------- training loop
 
 def train_iteration(st, it, hp, rng):
     """One PPO iteration: t_len vectorized env steps, GAE, epochs x minibatches of updates."""
@@ -318,7 +284,6 @@ def train_iteration(st, it, hp, rng):
             st["opt_step"] += 1
             st["params"], st["adam_m"], st["adam_v"] = adam_update(st["params"], grad, st["adam_m"], st["adam_v"], st["opt_step"], lr, hp)
     return st, finished, stats, lr
-
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -367,7 +332,6 @@ def main(argv=None):
             print(f"iter={it} global_step={step} episodic_return={ret:.2f} success={succ:.2f} loss={stats[0]:.4f} sps={sps:.0f}", flush=True)
     if log:
         f.close()
-
 
 if __name__ == "__main__":
     main()

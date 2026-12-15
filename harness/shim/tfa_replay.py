@@ -12,10 +12,9 @@ import types
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import tfa_record as R  # noqa: E402
+import tfa_record as R
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-
 
 def bf16_round(a):
     a32 = np.asarray(a, dtype=np.float32)
@@ -24,9 +23,7 @@ def bf16_round(a):
     out = r.view(np.float32)
     return np.where(np.isnan(a32), a32, out)
 
-
 ORDER = {"float64": 3, "float32": 2, "bf16": 1, "float16": 1}
-
 
 def target_for(dt, lowp, has_f64=False):
     if dt not in ("float64", "float32", "float16"):
@@ -38,14 +35,12 @@ def target_for(dt, lowp, has_f64=False):
     t = {"f32": "float32", "bf16": "bf16", "f16": "float16"}[lowp]
     return t if ORDER[t] < ORDER[dt] else dt
 
-
 def to_lowp(a, t):
     if t is None:
         return a
     if t == "bf16":
         return bf16_round(a)
     return np.asarray(a).astype(t)
-
 
 class Base:
     def __init__(self, base):
@@ -194,7 +189,6 @@ class Base:
                 outs[n] = leaves[n]
         return {n: np.array(R.to_np(v)) for n, v in outs.items() if n in info["out_order"]}
 
-
 def defs_only(src, path):
     import ast
     tree = ast.parse(src, path)
@@ -203,7 +197,6 @@ def defs_only(src, path):
                  and not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Name)
                           and n.value.func.id in own)]
     return tree
-
 
 def do_lowp(b, lowp):
     out = {}
@@ -227,7 +220,7 @@ def do_lowp(b, lowp):
         for c in range(info["calls_recorded"]):
             try:
                 res = b.run_call(fname, c, cast)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 skipped[fname] = f"{type(e).__name__}: {e}"
                 demoted.discard(fname)
                 break
@@ -255,7 +248,6 @@ def do_lowp(b, lowp):
     return {"file": path, "tensors": len(out), "p99_rel": max(p99.values() or [0.0]), "f64_p99_rel": rel, "fp32_ok": fp32_ok, "skipped": skipped,
             "f64_p99_by_output": {k: v for k, v in p99.items() if k.split("/")[0] in f64_out}, "ran_f32": sorted(f64_out)}
 
-
 def do_insensitive(b, per_fn=8, rel=1e-3):
     rs = np.random.default_rng(1234)
     checked, insens = {}, {}
@@ -275,7 +267,7 @@ def do_insensitive(b, per_fn=8, rel=1e-3):
             try:
                 ref = b.run_call(fname, c)
                 got = b.run_call(fname, c, shake)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 break
             checked.setdefault(fname, []).append(c)
             moved = False
@@ -302,14 +294,12 @@ def do_insensitive(b, per_fn=8, rel=1e-3):
         json.dump(rep, f, indent=1)
     return {"insensitive_calls": len(cases), "fns": sorted(insens)}
 
-
 def load_spec(b):
     try:
         import yaml
         return yaml.safe_load(open(os.path.join(b.base, "spec.yaml"), encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001
+    except Exception:
         return {}
-
 
 def do_l3(b, out=None):
     spec = load_spec(b)
@@ -455,7 +445,6 @@ def do_l3(b, out=None):
         open(sp, "w", encoding="utf-8").write(t)
     return {"episodes": len(lens), "source": source}
 
-
 def rerun(b, extra, tag):
     tmp = os.path.join(b.base, ".replay", tag)
     os.makedirs(tmp, exist_ok=True)
@@ -472,7 +461,6 @@ def rerun(b, extra, tag):
     if p.returncode != 0:
         raise RuntimeError(f"{tag}: exit {p.returncode}: {p.stderr[-800:]}")
     return tmp
-
 
 def do_check_rng(b):
     tmp = rerun(b, ["--inject-rng", b.rngfile, "--truth-out", os.path.join(b.base, ".replay", "rng", "truth.safetensors")], "rng")
@@ -491,7 +479,6 @@ def do_check_rng(b):
         json.dump(rep, f, indent=1)
     return rep
 
-
 def do_l3_heldout(b):
     d = os.path.join(b.base, "heldout")
     res = {}
@@ -507,13 +494,11 @@ def do_l3_heldout(b):
         b.truth = keep
     return res
 
-
 def do_heldout(b, s):
     out = os.path.join(b.base, "heldout", f"seed{s}.safetensors")
     rng = os.path.join(b.base, "rng", f"seed{s}.safetensors")
     rerun(b, ["--seed-override", str(s), "--truth-out", out, "--rng-out", rng], f"seed{s}")
     return out
-
 
 def do_horizon(b, ulp):
     tmp = rerun(b, ["--inject-rng", b.rngfile, "--perturb-ulp", str(ulp),
@@ -557,7 +542,6 @@ def do_horizon(b, ulp):
            "per_name": per}
     return horizon_lowp(b, rep)
 
-
 def horizon_lowp(b, rep):
     lp = os.path.join(b.base, "truth_lowp", f"seed{b.seed}.safetensors")
     rep.setdefault("h_perturb", rep.get("h", 0))
@@ -592,7 +576,6 @@ def horizon_lowp(b, rep):
         json.dump(rep, f, indent=1)
     return rep
 
-
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="tfa_replay.py")
     ap.add_argument("--base", default=".tfa/baseline")
@@ -618,7 +601,7 @@ def main(argv=None):
     def step(name, f):
         try:
             summary[name] = f()
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             errors[name] = f"{type(e).__name__}: {e}"
     if a.lowp:
         step("lowp", lambda: do_lowp(b, a.lowp))
@@ -640,7 +623,6 @@ def main(argv=None):
     summary["errors"] = errors
     print(json.dumps(summary, default=str))
     return 1 if errors else 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

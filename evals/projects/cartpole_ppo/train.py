@@ -18,12 +18,11 @@ import time
 
 import numpy as np
 
-# CartPole-v1 (gym classic_control)
 GRAVITY = 9.8
 MASSCART = 1.0
 MASSPOLE = 0.1
 TOTAL_MASS = MASSCART + MASSPOLE
-LENGTH = 0.5  # half the pole length
+LENGTH = 0.5
 POLEMASS_LENGTH = MASSPOLE * LENGTH
 FORCE_MAG = 10.0
 TAU = 0.02
@@ -32,9 +31,6 @@ X_LIMIT = 2.4
 MAX_STEPS = 500
 OBS_DIM = 4
 N_ACT = 2
-
-
-# ----------------------------------------------------------------------------- environment
 
 def physics_step(state, action):
     """One Euler step for every env. state [n,4] f64 (x, x_dot, theta, theta_dot), action [n] int."""
@@ -47,13 +43,11 @@ def physics_step(state, action):
     xacc = temp - POLEMASS_LENGTH * thetaacc * costheta / TOTAL_MASS
     return np.stack([x + TAU * x_dot, x_dot + TAU * xacc, theta + TAU * theta_dot, theta_dot + TAU * thetaacc], axis=1)
 
-
 def terminal(state, t):
     """(terminated, truncated) after a step; t = steps taken in the current episode."""
     terminated = (np.abs(state[:, 0]) > X_LIMIT) | (np.abs(state[:, 2]) > THETA_LIMIT)
     truncated = t >= MAX_STEPS
     return terminated, truncated
-
 
 def reset_done(state, t, done, rng):
     """Auto-reset: envs with done get a fresh state ~ U(-0.05, 0.05)^4 (drawn in env order) and t = 0."""
@@ -63,22 +57,14 @@ def reset_done(state, t, done, rng):
         state[done] = rng.uniform(-0.05, 0.05, size=(n, OBS_DIM))
     return state, np.where(done, 0, t)
 
-
 def observe(state):
     return state.astype(np.float32)
-
-
-# ----------------------------------------------------------------------------- networks
-# params: one flat f32 vector. Packing order (row-major, x @ W + b):
-#   actor  W1[obs,h] b1[h] W2[h,h] b2[h] W3[h,n_act] b3[n_act]
-#   critic W1[obs,h] b1[h] W2[h,h] b2[h] W3[h,1]     b3[1]
 
 def layer_shapes(hidden):
     shapes = []
     for out in (N_ACT, 1):
         shapes += [(OBS_DIM, hidden), (hidden,), (hidden, hidden), (hidden,), (hidden, out), (out,)]
     return shapes
-
 
 def unpack(params, hidden):
     views, off = [], 0
@@ -87,7 +73,6 @@ def unpack(params, hidden):
         views.append(params[off:off + n].reshape(s))
         off += n
     return views
-
 
 def init_params(hidden, rng):
     """PyTorch nn.Linear default: W and b ~ U(-1/sqrt(fan_in), 1/sqrt(fan_in)), one draw per tensor."""
@@ -98,17 +83,14 @@ def init_params(hidden, rng):
         parts.append(rng.uniform(-bound, bound, size=s).astype(np.float32))
     return np.concatenate([p.ravel() for p in parts])
 
-
 def mlp(x, w1, b1, w2, b2, w3, b3):
     h1 = np.tanh(x @ w1 + b1)
     h2 = np.tanh(h1 @ w2 + b2)
     return h1, h2, h2 @ w3 + b3
 
-
 def log_softmax(z):
     z = z - z.max(axis=1, keepdims=True)
     return z - np.log(np.exp(z).sum(axis=1, keepdims=True))
-
 
 def policy_forward(params, obs, hidden):
     """Rollout forward: logits [n, n_act] and value [n]."""
@@ -117,7 +99,6 @@ def policy_forward(params, obs, hidden):
     _, _, v = mlp(obs, *p[6:])
     return logits, v[:, 0]
 
-
 def sample_action(logits, rng):
     """Inverse-CDF categorical sample with one uniform per env; returns (action, log_prob)."""
     logp_all = log_softmax(logits)
@@ -125,9 +106,6 @@ def sample_action(logits, rng):
     u = rng.random(logits.shape[0])
     action = np.minimum((u[:, None] >= cdf).sum(axis=1), logits.shape[1] - 1)
     return action, logp_all[np.arange(len(action)), action]
-
-
-# ----------------------------------------------------------------------------- PPO
 
 def gae(rewards, dones, values, gamma, lam):
     """rewards, dones [T, n]; values [T+1, n] (last row = value of the obs after the rollout)."""
@@ -141,14 +119,12 @@ def gae(rewards, dones, values, gamma, lam):
         adv[t] = last
     return adv, adv + values[:t_len]
 
-
 def mlp_forward_train(params, obs, hidden):
     """Minibatch forward of both nets, keeping the activations for the backward pass."""
     p = unpack(params, hidden)
     ah1, ah2, logits = mlp(obs, *p[:6])
     ch1, ch2, v = mlp(obs, *p[6:])
     return logits, v[:, 0], ah1, ah2, ch1, ch2
-
 
 def ppo_loss(logits, v, act, old_logp, adv, ret, old_val, hp):
     """Clipped PPO loss for one minibatch: (stats[loss, pg, v, entropy, approx_kl], dloss/dlogits, dloss/dvalue).
@@ -192,7 +168,6 @@ def ppo_loss(logits, v, act, old_logp, adv, ret, old_val, hp):
     stats = np.array([loss, pg_loss, v_loss, ent, approx_kl], dtype=np.float32)
     return stats, dlogits.astype(logits.dtype), dv.astype(logits.dtype)
 
-
 def mlp_backward(params, obs, ah1, ah2, ch1, ch2, dlogits, dv, hidden):
     """d(loss)/d(params) from the output gradients (same packing as params)."""
     aw1, ab1, aw2, ab2, aw3, ab3, cw1, cb1, cw2, cb2, cw3, cb3 = unpack(params, hidden)
@@ -209,12 +184,10 @@ def mlp_backward(params, obs, ah1, ah2, ch1, ch2, dlogits, dv, hidden):
     grads = back(obs, ah1, ah2, aw2, aw3, dlogits) + back(obs, ch1, ch2, cw2, cw3, dv[:, None])
     return np.concatenate([g.ravel() for g in grads]).astype(params.dtype)
 
-
 def clip_grad_norm(grad, max_norm):
     """torch.nn.utils.clip_grad_norm_: g *= min(max_norm / (||g|| + 1e-6), 1)."""
     norm = np.sqrt((grad.astype(np.float32) ** 2).sum(dtype=np.float32))
     return grad * np.float32(min(max_norm / (norm + 1e-6), 1.0))
-
 
 def adamw_update(params, grad, m, v, step, lr, hp):
     """torch.optim.AdamW update (decoupled weight decay; step counts from 1)."""
@@ -227,9 +200,6 @@ def adamw_update(params, grad, m, v, step, lr, hp):
     denom = np.sqrt(v) / np.float32(math.sqrt(bc2)) + np.float32(eps)
     params = params - np.float32(lr / bc1) * m / denom
     return params.astype(np.float32), m.astype(np.float32), v.astype(np.float32)
-
-
-# ----------------------------------------------------------------------------- training loop
 
 def train_iteration(st, it, hp, rng):
     """One PPO iteration: t_len vectorized env steps, GAE, epochs x minibatches of updates."""
@@ -278,7 +248,6 @@ def train_iteration(st, it, hp, rng):
             st["params"], st["adam_m"], st["adam_v"] = adamw_update(st["params"], grad, st["adam_m"], st["adam_v"], st["opt_step"], lr, hp)
     return st, finished, stats, lr
 
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--seed", type=int, default=0)
@@ -323,7 +292,6 @@ def main(argv=None):
             print(f"iter={it} global_step={step} episodic_return={ret:.2f} loss={stats[0]:.4f} sps={sps:.0f}", flush=True)
     if log:
         f.close()
-
 
 if __name__ == "__main__":
     main()

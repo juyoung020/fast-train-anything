@@ -32,9 +32,6 @@ MAX_STEPS = 500
 OBS_DIM = 4
 N_ACT = 2
 
-
-# ----------------------------------------------------------------------------- environment (torch, on device)
-
 def env_step(state, t, action):
     """state [n,4] f32, t [n] i64, action [n] i64 -> (next state, t + 1, reward [n], done [n] bool)."""
     x, x_dot, theta, theta_dot = state.unbind(1)
@@ -48,14 +45,10 @@ def env_step(state, t, action):
     done = (nxt[:, 0].abs() > X_LIMIT) | (nxt[:, 2].abs() > THETA_LIMIT) | (t >= MAX_STEPS)
     return nxt, t, torch.ones_like(x), done
 
-
 def env_reset(state, t, done):
     """Envs with done get a fresh state ~ U(-0.05, 0.05)^4 and t = 0 (one torch.rand for all envs)."""
     fresh = torch.rand(state.shape, device=state.device) * 0.1 - 0.05
     return torch.where(done[:, None], fresh, state), torch.where(done, torch.zeros_like(t), t)
-
-
-# ----------------------------------------------------------------------------- agent
 
 class Agent(nn.Module):
     def __init__(self, hidden):
@@ -73,7 +66,6 @@ class Agent(nn.Module):
             action = dist.sample()
         return action, dist.log_prob(action), dist.entropy(), self.critic(x).squeeze(-1)
 
-
 def ppo_loss(newlogprob, entropy, newvalue, mb_logprob, mb_adv, mb_ret, mb_val, clip_coef, ent_coef, vf_coef):
     logratio = newlogprob - mb_logprob
     ratio = logratio.exp()
@@ -84,7 +76,6 @@ def ppo_loss(newlogprob, entropy, newvalue, mb_logprob, mb_adv, mb_ret, mb_val, 
     ent = entropy.mean()
     approx_kl = ((ratio - 1) - logratio).mean()
     return pg_loss - ent_coef * ent + vf_coef * v_loss, pg_loss, v_loss, ent, approx_kl
-
 
 def collect_rollout(agent, env, args, device):
     """t_len vectorized steps with the current policy; env = dict(state, t, ep_ret)."""
@@ -111,7 +102,6 @@ def collect_rollout(agent, env, args, device):
         next_value = agent.get_value(env["state"])
     return dict(obs=obs, actions=actions, logprobs=logprobs, rewards=rewards, dones=dones, values=values, next_value=next_value), finished
 
-
 def compute_gae(rewards, dones, values, next_value, gamma, lam):
     T = rewards.shape[0]
     adv = torch.zeros_like(rewards)
@@ -123,7 +113,6 @@ def compute_gae(rewards, dones, values, next_value, gamma, lam):
         last = delta + gamma * lam * nonterminal * last
         adv[t] = last
     return adv, adv + values
-
 
 def ppo_update(agent, optimizer, roll, args):
     with torch.no_grad():
@@ -147,7 +136,6 @@ def ppo_update(agent, optimizer, roll, args):
             optimizer.step()
             stats = [loss.item(), pg.item(), vl.item(), ent.item(), kl.item()]
     return stats
-
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -200,7 +188,6 @@ def main():
             print(f"iter={it} global_step={step} episodic_return={ret:.2f} loss={stats[0]:.4f} sps={sps:.0f}", flush=True)
     if log:
         f.close()
-
 
 if __name__ == "__main__":
     main()

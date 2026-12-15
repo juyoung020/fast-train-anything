@@ -1,13 +1,3 @@
-// GPU fixture for `fta-prof run --mode deep` (tests/deep_gpu.rs, FTA_GPU_TESTS=1): one NVTX "train_step"
-// per iteration, back-to-back kernels (no host sleeps) so every kernel is a large share of the step and
-// each one has exactly one textbook bottleneck that a counter-based rule should name:
-//   dram_copy      -> dram-bound      (streams 2 x 128 MiB)
-//   fma_loop       -> compute-bound   (register-only FFMA chains)
-//   bank_conflict  -> bank-conflict   (32 lanes hit the same shared-memory bank)
-//   strided_load   -> uncoalesced     (each lane reads its own 128-byte line)
-//   lonely_warps   -> low-occupancy   (one 32-thread block per SM, dependent loads)
-//   spill          -> register-spill  (built with -maxrregcount=32, large live state)
-// Build: nvcc -O2 -arch=sm_120 -lineinfo -o gpu_deep gpu_deep.cu
 #include <cuda_runtime.h>
 #include <nvtx3/nvToolsExt.h>
 #include <cstdio>
@@ -33,7 +23,7 @@ __global__ void bank_conflict(float* out, int iters) {
     for (int i = threadIdx.x; i < 32 * 33; i += blockDim.x) sh[i] = i;
     __syncthreads();
     float acc = 0;
-    for (int k = 0; k < iters; k++) acc += sh[(t * 32 + w + k) % (32 * 32)];  // stride 32 words: same bank
+    for (int k = 0; k < iters; k++) acc += sh[(t * 32 + w + k) % (32 * 32)];
     if (acc == -1.0f) out[0] = acc;
 }
 
@@ -67,15 +57,15 @@ __global__ void spill(float* out, int iters) {
 int main(int argc, char** argv) {
     int steps = argc > 1 ? atoi(argv[1]) : 100;
     int sms = 0; cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, 0);
-    const size_t big = 128ull << 20;            // bytes per copy buffer
-    const size_t lines = 1 << 20;               // strided_load reads 1M lines (128 MiB span)
+    const size_t big = 128ull << 20;
+    const size_t lines = 1 << 20;
     const int chase = 1 << 22;
     float *a, *b, *out, *strided; int *next, *iout;
     cudaMalloc(&a, big); cudaMalloc(&b, big); cudaMalloc(&out, 64); cudaMalloc(&strided, lines * 32 * sizeof(float));
     cudaMalloc(&next, chase * sizeof(int)); cudaMalloc(&iout, 64);
     cudaMemset(a, 0, big); cudaMemset(strided, 0, lines * 32 * sizeof(float));
     int* h = (int*)malloc(chase * sizeof(int));
-    for (int i = 0; i < chase; i++) h[i] = (int)((i * 2654435761u + 977) % (unsigned)chase);  // scattered chain
+    for (int i = 0; i < chase; i++) h[i] = (int)((i * 2654435761u + 977) % (unsigned)chase);
     cudaMemcpy(next, h, chase * sizeof(int), cudaMemcpyHostToDevice);
     free(h);
     for (int s = 0; s < steps; s++) {

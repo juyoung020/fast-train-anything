@@ -98,6 +98,7 @@ mod tests {
         a.fill(&mut ks);
         let ka = ks.iter().find(|k| k.name == "kA").unwrap();
         assert_eq!(ka.metrics["fta__pc_samples"], 12.0);
+        assert_eq!(a.total_samples, 16);
         assert!((ka.stall["long_scoreboard"] - 8.0 / 12.0).abs() < 1e-12);
         assert!((ka.stall["barrier"] - 2.0 / 12.0).abs() < 1e-12);
         let hot = a.hot_pcs("kA", 1);

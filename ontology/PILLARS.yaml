@@ -1,6 +1,3 @@
-# Pillars: simulation · training · foundation · GPU utilization · pre/post-processing reduction
-# Each section collects techniques matching any of its categories or bottlenecks.
-# `tfa build` renders docs/PILLARS.md from this file. A technique may appear in several sections.
 pillars:
   - id: sim
     title: Simulation

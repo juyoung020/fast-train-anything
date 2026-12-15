@@ -11,7 +11,7 @@ with open(steps, "a", buffering=1) as f:
     while time.perf_counter() - t0 < total:
         d = step_ms if mode == "steady" else step_ms * (1 if i % 2 else 4) * (1 + (i % 7) / 3)
         end = time.perf_counter() + d / 1000.0
-        while time.perf_counter() < end:  # busy step: sleep granularity on Windows is ~15 ms
+        while time.perf_counter() < end:
             pass
         f.write(f"{time.perf_counter():.6f}\n")
         i += 1

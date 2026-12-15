@@ -1,11 +1,4 @@
-# Vocabulary of the native rebuild (T0, frozen). Used by:
-#   contract.yaml  kernels[].slot (slot_kinds), kernels[].parts (parts)
-#   placement/<module>.yaml  place: part:<parts> | generator:<generator> | slot:<slot_kinds> | repair:<fta-prof rule> | harness:<harness> | v2 | none
-# A new word needs a plan change (T0 owner), not a local edit.
-
-parts:            # fta-core parts; each has native/fta-core/parts/<name>.yaml {name, api, embeds, bench}
-                  # slot: where a worker implements a technique this part does not embed yet (host-side
-                  # parts have none: such a technique is `none` + ontology/cards/parts_backlog.yaml)
+parts:
   - {name: arena,          owner: A1, text: "one device allocation per run, named aligned offsets, frozen before the step"}
   - {name: stream,         owner: A1, text: "streams and events; cross-stream reads wait on an event"}
   - {name: graph,          owner: A1, text: "capture a whole step into one CUDA graph and replay it"}
@@ -14,8 +7,8 @@ parts:            # fta-core parts; each has native/fta-core/parts/<name>.yaml {
   - {name: reduce,         owner: A2, slot: reduction, text: "warp-shuffle and block reductions, deterministic mode"}
   - {name: scan,           owner: A2, slot: scan, text: "backward discounted linear scan (GAE, returns)"}
   - {name: philox,         owner: A2, slot: elementwise, text: "counter-based Philox4x32 RNG, stateless per (seed, site, call)"}
-  - {name: smallmat,       owner: A2, slot: solve, text: "register-resident small vec/quat/mat ops and branchless small LU/inverse/triangular solve"}  # E2: accepted from sim
-  - {name: compact,        owner: A2, slot: elementwise, text: "deterministic stream compaction: count -> scan -> write, warp-aggregated append"}  # E2: accepted from sim
+  - {name: smallmat,       owner: A2, slot: solve, text: "register-resident small vec/quat/mat ops and branchless small LU/inverse/triangular solve"}
+  - {name: compact,        owner: A2, slot: elementwise, text: "deterministic stream compaction: count -> scan -> write, warp-aggregated append"}
   - {name: injected_rng,   owner: A2, text: "recorded random numbers behind the same call surface as philox (verification)"}
   - {name: fused_mlp,      owner: A3, slot: mlp, text: "small MLP forward/backward, all layers in one kernel"}
   - {name: gemm_lt,        owner: A3, slot: mlp, text: "cuBLASLt matmul with fused epilogue for large layers"}
@@ -29,7 +22,7 @@ parts:            # fta-core parts; each has native/fta-core/parts/<name>.yaml {
   - {name: replay,         owner: A4, text: "FTA_REPLAY_MODULES: slots of listed modules replay recorded boundary tensors"}
   - {name: async_io,       owner: A4, slot: io, text: "pinned staging + background thread for logs and checkpoints (safetensors)"}
 
-generator:        # what `tfa native new` builds into every skeleton
+generator:
   - {name: soa_buffers,      text: "buffers laid out per the contract (SoA by default), typed structs and offsets"}
   - {name: single_graph,     text: "the whole step is one captured graph"}
   - {name: arena_once,       text: "all buffers from one arena allocation at start"}
@@ -37,14 +30,12 @@ generator:        # what `tfa native new` builds into every skeleton
   - {name: flag_enum,        text: "contract flags as an enum read from FTA_OFF"}
   - {name: nvtx_steps,       text: "NVTX range fta_step around every step"}
   - {name: sentinel_prefill, text: "L1 outputs prefilled with sentinels so an unwritten output fails"}
-  - {name: release_build,    text: "release build profile: -O3/opt-level 3, LTO incl. device LTO (-dlto), fast-math/FMA policy fixed per contract flag"}  # E2: unifies obs `release_build`, policy `build_flags`, sim `build_profile`
+  - {name: release_build,    text: "release build profile: -O3/opt-level 3, LTO incl. device LTO (-dlto), fast-math/FMA policy fixed per contract flag"}
 
-slot_kinds:       # contract kernels[].slot; each kernel file starts with its kind's technique menu
-                  # module: the owning module card — a technique that card places `none`/`v2` may not
-                  # reach this kind's menu through another card (tfa card coverage --placement)
+slot_kinds:
   - {name: integrator,  module: sim, text: "advance simulation state by one step"}
   - {name: contact,     module: sim, text: "collision detection and contact response"}
-  - {name: solve,       module: sim, text: "in-step linear/nonlinear solve (constraint, implicit step, Newton/CG/PGS iterations)"}  # E2: accepted from sim (71 ids); algo's slot:solver unified here
+  - {name: solve,       module: sim, text: "in-step linear/nonlinear solve (constraint, implicit step, Newton/CG/PGS iterations)"}
   - {name: elementwise, text: "per-element map over a batch (incl. action sampling, masks)"}
   - {name: reduction,   text: "sums, norms, statistics over a batch or the parameters"}
   - {name: mlp,         module: policy, text: "network forward or backward"}
@@ -55,7 +46,7 @@ slot_kinds:       # contract kernels[].slot; each kernel file starts with its ki
   - {name: observe,     module: obs, text: "build observations and rewards from state"}
   - {name: io,          module: datapath, text: "logging, checkpoints, host staging"}
 
-harness:          # our tooling; `harness:<tool>` = the technique is applied by that tool for every module, not by native code (E2)
+harness:
   - {name: fta_prof,     text: "fta-prof measurement and analysis: warmup/steady window, outliers, traces, SOL, findings"}
   - {name: tfa_baseline, text: "tfa baseline: one start measurement recording truth, RNG, spec and boundary tensors"}
   - {name: tfa_verify,   text: "tfa verify: adversarial L1-L3 checks, held-out cases, tolerances, status.json"}
@@ -63,8 +54,3 @@ harness:          # our tooling; `harness:<tool>` = the technique is applied by 
   - {name: tfa_report,   text: "tfa report: speed, SOL and health reported together"}
   - {name: tfa_lint,     text: "tfa native lint: dependency checks (python, frameworks, reference/truth reads)"}
   - {name: tfa_audit,    text: "tfa card audit: end-measurement findings into repair items"}
-
-# E2 decisions on proposed words (not added):
-#   slot:solver  — unified into `solve` (sim's word, 71 ids). Existing `slot:integrator` placements of solver techniques in algo/obs stay: there the solve is inside the integrator kernel.
-#   slot:replay  — recorded-tensor replay is the fta-core part `replay` (A4); it never is a worker-filled kernel.
-#   slot:integrator_adjoint — v1 has no differentiable simulation; an adjoint pass would be a v2 kind.

@@ -823,7 +823,7 @@ pub fn module_cargo(c: &Contract, module: &str) -> String {
             }
         }
     }
-    let mut s = format!("# {GENERATED}.\n[package]\nname = \"fta-{}\"\nedition.workspace = true\nversion.workspace = true\nbuild = \"build.rs\"\n\n[lib]\nname = \"fta_{}\"\npath = \"src/lib.rs\"\n\n", ident(module), ident(module));
+    let mut s = format!("[package]\nname = \"fta-{}\"\nedition.workspace = true\nversion.workspace = true\nbuild = \"build.rs\"\n\n[lib]\nname = \"fta_{}\"\npath = \"src/lib.rs\"\n\n", ident(module), ident(module));
     writeln!(s, "[dependencies]\nfta-core = {{ path = \"{up}fta-core\" }}\nfta-gen = {{ path = \"{up}gen\" }}\n").unwrap();
     if !deps.is_empty() {
         s += "[dev-dependencies]\n";
@@ -872,7 +872,7 @@ pub fn workspace(c: &Contract) -> String {
         members.push(format!("\"{}\"", c.modules[&m].dir.trim_end_matches('/')));
     }
     format!(
-        "# {GENERATED}.\n[workspace]\nresolver = \"2\"\nmembers = [{}]\n\n[workspace.package]\nedition = \"2021\"\nversion = \"0.1.0\"\nlicense = \"MIT\"\n\n[profile.release]\nopt-level = 3\nlto = \"fat\"\ncodegen-units = 1\ndebug = \"line-tables-only\"\n\n[profile.dev]\nopt-level = 1\n",
+        "[workspace]\nresolver = \"2\"\nmembers = [{}]\n\n[workspace.package]\nedition = \"2021\"\nversion = \"0.1.0\"\nlicense = \"MIT\"\n\n[profile.release]\nopt-level = 3\nlto = \"fat\"\ncodegen-units = 1\ndebug = \"line-tables-only\"\n\n[profile.dev]\nopt-level = 1\n",
         members.join(", ")
     )
 }
@@ -882,11 +882,11 @@ pub fn slot_modules(c: &Contract) -> Vec<String> {
 }
 
 pub fn gen_cargo() -> String {
-    format!("# {GENERATED}.\n[package]\nname = \"fta-gen\"\nedition.workspace = true\nversion.workspace = true\nbuild = \"build.rs\"\n\n[lib]\nname = \"fta_gen\"\npath = \"src/lib.rs\"\n\n[dependencies]\nfta-core = {{ path = \"../fta-core\" }}\n")
+    format!("[package]\nname = \"fta-gen\"\nedition.workspace = true\nversion.workspace = true\nbuild = \"build.rs\"\n\n[lib]\nname = \"fta_gen\"\npath = \"src/lib.rs\"\n\n[dependencies]\nfta-core = {{ path = \"../fta-core\" }}\n")
 }
 
 pub fn app_cargo(c: &Contract) -> String {
-    let mut s = format!("# {GENERATED}.\n[package]\nname = \"fta-app\"\nedition.workspace = true\nversion.workspace = true\n\n[[bin]]\nname = \"fta-app\"\npath = \"src/main.rs\"\n\n[dependencies]\nfta-core = {{ path = \"../fta-core\" }}\nfta-gen = {{ path = \"../gen\" }}\n");
+    let mut s = format!("[package]\nname = \"fta-app\"\nedition.workspace = true\nversion.workspace = true\n\n[[bin]]\nname = \"fta-app\"\npath = \"src/main.rs\"\n\n[dependencies]\nfta-core = {{ path = \"../fta-core\" }}\nfta-gen = {{ path = \"../gen\" }}\n");
     for m in slot_modules(c) {
         writeln!(s, "fta-{} = {{ path = \"../{}\" }}", ident(&m), c.modules[&m].dir).unwrap();
     }

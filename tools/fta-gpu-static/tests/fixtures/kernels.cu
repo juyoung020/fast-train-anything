@@ -1,4 +1,3 @@
-// Fixture kernels for fta-gpu-static tests. Compiled only, never launched.
 #include <cuda_fp16.h>
 __global__ void copy_scalar(const float* __restrict__ a, float* b, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;

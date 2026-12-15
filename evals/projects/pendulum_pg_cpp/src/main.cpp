@@ -1,4 +1,3 @@
-// pendulum_pg: ./pendulum_pg --seed 0 --iters 400 [--n-env 16 --t-len 64 --lr 1e-3 --log-csv f]
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

@@ -1,5 +1,3 @@
-# Placement of ontology/cards/verify.md (313 ids). Format: harness/src/placement_types.rs.
-# Tool-hosted techniques use harness:<tool> (vocab.yaml `harness`, added in E2).
 - id: ci-perf-gate
   place: harness:tfa_verify
   note: status.json pass is the only gate; speed is reported, never gates

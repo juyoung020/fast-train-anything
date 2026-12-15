@@ -63,19 +63,15 @@ SPEC_DT = {"float64": "f64", "float32": "f32", "float16": "f16", "int64": "i64",
 _TORCH_NP = {"float64": "float64", "float32": "float32", "float16": "float16", "bfloat16": "float32", "int64": "int64",
              "int32": "int32", "int16": "int16", "int8": "int8", "uint8": "uint8", "bool": "bool"}
 
-
 def _torch():
     return sys.modules.get("torch")
-
 
 def is_tensor(v):
     t = _torch()
     return t is not None and isinstance(v, t.Tensor)
 
-
 def _tdt(v):
     return _TORCH_NP.get(str(v.dtype).replace("torch.", ""))
-
 
 def storable(a):
     if isinstance(a, np.ndarray):
@@ -83,7 +79,6 @@ def storable(a):
     if is_tensor(a):
         return _tdt(a) is not None and a.layout == _torch().strided
     return False
-
 
 def to_np(a):
     if is_tensor(a):
@@ -98,25 +93,20 @@ def to_np(a):
         return t.numpy()
     return np.asarray(a)
 
-
 def dtype_name(a):
     return _tdt(a) if is_tensor(a) else a.dtype.name
 
-
 def snap(a):
     return a.detach().clone() if is_tensor(a) else a.copy()
-
 
 def changed(a, cp):
     if tuple(a.shape) != tuple(cp.shape):
         return True
     return not np.array_equal(to_np(a), to_np(cp), equal_nan=to_np(a).dtype.kind in "fc")
 
-
 def tensor_meta(v):
     t = _torch()
     return ("torch", str(v.dtype).replace("torch.", ""), str(v.device), bool(v.requires_grad), isinstance(v, t.nn.Parameter))
-
 
 def from_np(a, meta):
     if not meta or meta[0] != "torch":
@@ -130,13 +120,11 @@ def from_np(a, meta):
         x.requires_grad_(True)
     return x
 
-
 def _le(a):
     a = np.asarray(to_np(a), order="C")
     if a.dtype.byteorder == ">":
         a = a.astype(a.dtype.newbyteorder("<"))
     return a
-
 
 class Spill:
 
@@ -189,7 +177,6 @@ class Spill:
         except OSError:
             pass
 
-
 def write_st(out, tensors, metadata=None):
     sp = Spill(out + ".spill")
     try:
@@ -198,7 +185,6 @@ def write_st(out, tensors, metadata=None):
         sp.write(out, list(tensors), metadata)
     finally:
         sp.close()
-
 
 class StFile:
 
@@ -223,7 +209,6 @@ class StFile:
         cnt = (e - s) // dt.itemsize
         a = np.fromfile(self.path, dtype=dt, count=cnt, offset=self.base + s) if cnt else np.zeros(0, dt)
         return a.reshape(h["shape"]).astype(dt.newbyteorder("="))
-
 
 RNG_PARAMS = {"random": ("size",), "uniform": ("low", "high", "size"), "normal": ("loc", "scale", "size"),
               "standard_normal": ("size",), "integers": ("low", "high", "size"), "permutation": ("x",), "shuffle": ("x",),
@@ -250,7 +235,6 @@ PY_RANDOM = ["random", "uniform", "randint", "randrange", "gauss", "normalvariat
 TORCH_FUNCS = ["rand", "randn", "randint", "randperm", "multinomial", "normal", "bernoulli", "poisson", "rand_like",
                "randn_like", "randint_like"]
 TORCH_INPLACE = ["uniform_", "normal_", "random_", "bernoulli_", "exponential_", "geometric_", "cauchy_", "log_normal_"]
-
 
 class RngHub:
     def __init__(self):
@@ -390,9 +374,7 @@ class RngHub:
             self.seeds_seen.append(sv)
         return seed
 
-
 HUB = RngHub()
-
 
 def _mk_gen(m, base):
     def f(self, *a, **k):
@@ -400,10 +382,8 @@ def _mk_gen(m, base):
     f.__name__ = m
     return f
 
-
 class TfaGenerator(np.random.Generator):
     pass
-
 
 for _m in RNG_PARAMS:
     _b = getattr(np.random.Generator, _m, None)
@@ -416,7 +396,6 @@ _orig_RandomState = np.random.RandomState
 _orig_seed = np.random.seed
 _orig_Random = random.Random
 
-
 class TfaRandomState(np.random.RandomState):
 
     def __init__(self, seed=None):
@@ -426,12 +405,10 @@ class TfaRandomState(np.random.RandomState):
     def seed(self, seed=None):
         return super().seed(HUB.seed(seed))
 
-
 for _m in LEGACY:
     _b = getattr(np.random.RandomState, _m, None)
     if _b is not None and callable(_b):
         setattr(TfaRandomState, _m, _mk_gen(_m, _b))
-
 
 class TfaRandom(random.Random):
 
@@ -468,12 +445,10 @@ class TfaRandom(random.Random):
         idx = HUB.call("choices", lambda: np.array(_orig_Random.choices(self, range(n), weights, cum_weights=cum_weights, k=k), np.int64), (), {})
         return [population[int(i)] for i in np.asarray(idx).tolist()]
 
-
 for _m in PY_RANDOM:
     _b = getattr(_orig_Random, _m, None)
     if _b is not None:
         setattr(TfaRandom, _m, _mk_gen(_m, _b))
-
 
 def _seed_value(seed):
     if seed is None or isinstance(seed, bool):
@@ -481,7 +456,6 @@ def _seed_value(seed):
     if isinstance(seed, (int, np.integer)):
         return int(seed)
     return None
-
 
 def default_rng(seed=None):
     if isinstance(seed, _orig_Generator):
@@ -495,7 +469,6 @@ def default_rng(seed=None):
         HUB.seeds_seen.append(sv)
     return TfaGenerator(_orig_default_rng(seed).bit_generator)
 
-
 def _legacy_seed(seed=None):
     sv = _seed_value(seed)
     if HUB.seed_override is not None and sv is not None:
@@ -504,7 +477,6 @@ def _legacy_seed(seed=None):
     if sv is not None:
         HUB.seeds_seen.append(sv)
     return _orig_seed(seed)
-
 
 def _patch_torch(torch):
     if getattr(torch, "_tfa_patched", False):
@@ -543,7 +515,6 @@ def _patch_torch(torch):
     except AttributeError:
         pass
 
-
 class _TorchImportHook:
     busy = False
 
@@ -565,9 +536,7 @@ class _TorchImportHook:
         spec.loader.exec_module = exec_module
         return spec
 
-
 _HOOKED = False
-
 
 def install_rng_hooks():
     global _HOOKED
@@ -601,19 +570,15 @@ def install_rng_hooks():
     else:
         sys.meta_path.insert(0, _TorchImportHook())
 
-
 CO_SKIP = 0x20 | 0x80 | 0x100 | 0x200
 MAX_DEPTH = 4
-
 
 def qualname(code):
     q = getattr(code, "co_qualname", code.co_name)
     return q.replace(".<locals>", "")
 
-
 def is_scalar(v):
     return isinstance(v, (bool, int, float, np.bool_, np.integer, np.floating)) and not isinstance(v, np.ndarray)
-
 
 def scalar_dtype(v):
     if isinstance(v, (bool, np.bool_)):
@@ -622,27 +587,22 @@ def scalar_dtype(v):
         return "int64"
     return "float64"
 
-
 def is_rng(v):
     if isinstance(v, (_orig_Generator, _orig_RandomState, random.Random)):
         return True
     t = _torch()
     return t is not None and isinstance(v, t.Generator)
 
-
 def _is_module(v):
     t = _torch()
     return t is not None and isinstance(v, t.nn.Module)
-
 
 def _is_optim(v):
     t = _torch()
     return t is not None and isinstance(v, t.optim.Optimizer)
 
-
 def _opt_params(o):
     return [p for g in o.param_groups for p in g["params"]]
-
 
 def _user_obj(v):
     if isinstance(v, (type, types.ModuleType, types.FunctionType, types.MethodType, types.BuiltinFunctionType)):
@@ -653,11 +613,9 @@ def _user_obj(v):
     f = getattr(mod, "__file__", None)
     return bool(f) and TRACER.is_user_file(f)
 
-
 def _structured(v):
     return isinstance(v, dict) or _is_module(v) or _is_optim(v) or _user_obj(v) or \
         (isinstance(v, (list, tuple)) and 0 < len(v) <= 256 and any(storable(x) or _is_module(x) or _user_obj(x) for x in v))
-
 
 def walk(name, v, depth=0, seen=None, force_obj=False):
     """-> [(name, value)] leaves: arrays/tensors, scalars, rng objects, other values. Recurses into string-keyed
@@ -734,10 +692,8 @@ def walk(name, v, depth=0, seen=None, force_obj=False):
         return out
     return [(name, v)]
 
-
 def flatten(name, v, depth=0):
     return walk(name, v, depth)
-
 
 def _plain_dict(v, depth=0):
     if not isinstance(v, dict) or not v or not all(isinstance(k, str) for k in v) or depth >= MAX_DEPTH:
@@ -749,7 +705,6 @@ def _plain_dict(v, depth=0):
         elif _structured(x) or is_rng(x):
             return False
     return True
-
 
 class SkelPickler(pickle.Pickler):
 
@@ -772,7 +727,6 @@ class SkelPickler(pickle.Pickler):
             return ("rng", "numpy")
         return None
 
-
 def make_skeleton(objs, leaves):
     ids = {}
     for path, v in leaves:
@@ -781,11 +735,10 @@ def make_skeleton(objs, leaves):
     buf = io.BytesIO()
     try:
         SkelPickler(buf, ids).dump(tuple(objs))
-    except Exception:  # noqa: BLE001 - objects that cannot be pickled: the function is not replayable
+    except Exception:
         return None
     b = buf.getvalue()
     return b if len(b) <= (64 << 20) else None
-
 
 class SkelUnpickler(pickle.Unpickler):
     def __init__(self, f, leaves, main_module=None):
@@ -818,10 +771,8 @@ class SkelUnpickler(pickle.Unpickler):
         self.cache[pid] = v
         return v
 
-
 def load_skeleton(b, leaves, main_module=None):
     return SkelUnpickler(io.BytesIO(b), leaves, main_module).load()
-
 
 def set_path(root, parts, value):
     """set a scalar leaf by its path (attributes, dict keys, list indices, optimizer state/param_groups)"""
@@ -847,14 +798,11 @@ def set_path(root, parts, value):
     elif not isinstance(o, tuple):
         setattr(o, last, value)
 
-
 _LOOPS = {}
-
 
 class Loop:
     def __init__(self, start, end, dest, node, score):
         self.start, self.end, self.dest, self.node, self.score = start, end, dest, node, score
-
 
 def _called_names(node):
     out = set()
@@ -865,7 +813,6 @@ def _called_names(node):
     out.discard(None)
     return out
 
-
 def _source_tree(code):
     if code.co_name == "<module>":
         src = open(code.co_filename, encoding="utf-8").read()
@@ -875,7 +822,6 @@ def _source_tree(code):
     root = tree.body[0] if tree.body else tree
     return root, first - 1
 
-
 def code_loops(code):
     r = _LOOPS.get(code)
     if r is not None:
@@ -883,7 +829,7 @@ def code_loops(code):
     r = []
     try:
         root, off = _source_tree(code)
-    except Exception:  # noqa: BLE001
+    except Exception:
         _LOOPS[code] = r
         return r
     nodes = []
@@ -899,7 +845,7 @@ def code_loops(code):
     visit(root)
     try:
         ins = list(dis.get_instructions(code))
-    except Exception:  # noqa: BLE001
+    except Exception:
         ins = []
     line_of, last = {}, None
     for x in ins:
@@ -920,7 +866,6 @@ def code_loops(code):
     _LOOPS[code] = r
     return r
 
-
 def training_loop(code):
     ls = code_loops(code)
     if not ls:
@@ -928,10 +873,8 @@ def training_loop(code):
     best = max(ls, key=lambda x: (x.score, x.end - x.start))
     return best if best.score > 0 else None
 
-
 def loop_at(code, line):
     return next((x for x in code_loops(code) if x.start == line), None)
-
 
 class FnInfo:
     def __init__(self, code, root):
@@ -964,7 +907,6 @@ class FnInfo:
         self.is_loop = False
         self.keep_names = False
 
-
 class Entry:
     __slots__ = ("fn", "c", "rec", "arr", "inputs", "depth", "step", "dicts", "lvl", "loop", "kids")
 
@@ -975,7 +917,6 @@ class Entry:
         self.lvl = 0
         self.loop = False
         self.kids = False
-
 
 class Tracer:
 
@@ -1128,7 +1069,7 @@ class Tracer:
         self.expect = user - {f.code.co_name for f in self.fns.values() if f.calls}
         try:
             loc = dict(hf.f_locals)
-        except Exception:  # noqa: BLE001
+        except Exception:
             loc = {}
         st = set()
         for n, v in loc.items():
@@ -1395,7 +1336,7 @@ class Tracer:
             return
         try:
             loc = dict(self.loop.frame.f_locals)
-        except Exception:  # noqa: BLE001
+        except Exception:
             return
         it = self.driver_done
         for n, v in loc.items():
@@ -1546,9 +1487,7 @@ class Tracer:
                     self.step_line()
             sys.setprofile(prof if drv else None)
 
-
 TRACER = Tracer()
-
 
 def _picklable(v):
     try:
@@ -1556,7 +1495,6 @@ def _picklable(v):
         return v
     except Exception:
         return None
-
 
 ALIASES = {"batch_size": ("batch_size", "mb_size"), "buffer_size": ("buffer_size", "replay_size", "buffer"),
            "n_env": ("n_env", "n_envs", "num_envs", "envs", "num_env"), "t_len": ("t_len", "num_steps", "n_steps", "rollout_len", "horizon"),
@@ -1566,13 +1504,11 @@ ALGO_KEYS = [("ppo", ("ppo", "clip_coef", "clip_range", "clip_param")), ("sac", 
              ("dqn", ("dqn", "epsilon", "target_q", "replay")), ("td3", ("td3", "policy_noise")), ("ddpg", ("ddpg",)),
              ("a2c", ("a2c",)), ("reinforce", ("reinforce",))]
 
-
 def _canon(k):
     for c, al in ALIASES.items():
         if k in al:
             return c
     return k
-
 
 def role_for(fn, n, dt, shape, io, ins):
     low = fn.lower() + "/" + n.lower()
@@ -1591,7 +1527,6 @@ def role_for(fn, n, dt, shape, io, ins):
         return "params"
     return None
 
-
 def _loop_callees(code, driver):
     if code is None:
         return set()
@@ -1606,7 +1541,6 @@ def _loop_callees(code, driver):
             if best is None or (n.lineno >= best.lineno and n.end_lineno <= best.end_lineno):
                 best = n
     return (_called_names(best) - {driver}) if best is not None else set()
-
 
 def state_role(path, dt, shape, n_env):
     l = path.lower()
@@ -1635,7 +1569,6 @@ def state_role(path, dt, shape, n_env):
             return "stat"
         return "sim_state"
     return "other"
-
 
 def build_spec(entry, k, seed, step_fns, hp, consts, cr):
     drv = TRACER.driver
@@ -1782,11 +1715,9 @@ def build_spec(entry, k, seed, step_fns, hp, consts, cr):
             "recording": {"steps": int(TRACER.driver_done), "learning_window_from": int(TRACER.last_new), "k_after_last_new_function": int(k)}}
     return spec
 
-
 def _state_args(fi):
     dicts = {n for (n, kind, _) in (fi.template or []) if kind in ("dict", "tree")}
     return {d for d in dicts if any(m.startswith(d + ".") and sh for m, (dt, sh) in fi.in_spec.items())}
-
 
 def _keep_in(fi, n):
     vals = fi.scalars.get(f"in/{n}")
@@ -1794,7 +1725,6 @@ def _keep_in(fi, n):
         return True
     vs = list(vals.values())
     return not all(v == vs[0] for v in vs)
-
 
 def _plain(d):
     out = {}
@@ -1805,7 +1735,6 @@ def _plain(d):
             v = str(v)
         out[k] = v
     return out
-
 
 def dump_yaml(obj, path):
     try:
@@ -1828,7 +1757,6 @@ def dump_yaml(obj, path):
     with open(path, "w", encoding="utf-8") as f:
         f.write("# recorded by harness/shim/tfa_record.py\n" + text)
 
-
 def diagnose(entry_file):
     arr = [f for f in TRACER.fns.values() if f.is_arr]
     rep = [f"{f.name} ({f.where}, {f.calls} calls)" for f in sorted(arr, key=lambda f: -f.calls)[:6]]
@@ -1836,7 +1764,7 @@ def diagnose(entry_file):
     codes = [f.code for f in TRACER.fns.values()]
     try:
         codes.append(compile(open(entry_file, "rb").read(), os.path.abspath(entry_file), "exec"))
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
     for code in codes:
         L = training_loop(code)
@@ -1864,7 +1792,6 @@ def diagnose(entry_file):
         text.append(f"  training loop candidate: {c['loop']} at {c['where']} calls {', '.join(c['calls']) or 'nothing'}")
     text.append("  needs: " + need)
     return msg, "\n".join(text)
-
 
 class Recorder:
     def __init__(self, a):
@@ -1994,7 +1921,6 @@ class Recorder:
 
     main_globals = None
 
-
 def _capture_argparse(rec):
     orig = argparse.ArgumentParser.parse_known_args
 
@@ -2004,7 +1930,6 @@ def _capture_argparse(rec):
             rec.hp = {k: v for k, v in vars(ns).items() if is_scalar(v) or isinstance(v, str)}
         return ns, rest
     argparse.ArgumentParser.parse_known_args = pk
-
 
 def split_entry(entry):
     e = list(entry)
@@ -2018,7 +1943,6 @@ def split_entry(entry):
         return "module", e[1], e[2:]
     return "script", e[0], e[1:]
 
-
 def replace_seed(argv, s):
     out = list(argv)
     for i, x in enumerate(out):
@@ -2029,7 +1953,6 @@ def replace_seed(argv, s):
             out[i] = f"--seed={s}"
             return out
     return out
-
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
@@ -2104,7 +2027,6 @@ def main(argv=None):
         runpy.run_module(target, run_name="__main__", alter_sys=True)
     rec.finalize()
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

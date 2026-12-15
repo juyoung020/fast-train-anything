@@ -9,10 +9,9 @@ import yaml
 SHIM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROJ = os.path.join(SHIM, "..", "..", "evals", "projects")
 sys.path.insert(0, SHIM)
-import tfa_record as R  # noqa: E402
+import tfa_record as R
 
 K = 3
-
 
 def record(tmp, name, iters=6, extra=()):
     out = str(tmp / name)
@@ -29,10 +28,8 @@ def record(tmp, name, iters=6, extra=()):
     sp = yaml.safe_load(open(os.path.join(out, "spec.yaml"), encoding="utf-8"))
     return out, summary, rep, sp
 
-
 def step_names(sp):
     return {x["name"] for x in sp["step_fns"]}
-
 
 def test_torch_ppo_nn_optim_torch_rng(tmp_path):
     pytest.importorskip("torch")
@@ -43,14 +40,12 @@ def test_torch_ppo_nn_optim_torch_rng(tmp_path):
     assert not s["lowp"]["skipped"], s["lowp"]["skipped"]
     assert s["lowp"]["ran_f32"] == [] and sp["fp32_ok"] is True
 
-
 def test_class_based_env_and_agent(tmp_path):
     out, s, rep, sp = record(tmp_path, "class_ppo")
     assert rep["identical"], rep
     assert {"CartPoleVecEnv.step", "PPOAgent.act", "PPOAgent.loss_grads", "Adam.step"} <= step_names(sp)
     assert s["lowp"]["ran_f32"] == ["CartPoleVecEnv.step"], s["lowp"]
     assert s["lowp"]["fp32_ok"] is True and sp["fp32_ok"] is True
-
 
 def test_legacy_numpy_and_python_random(tmp_path):
     out, s, rep, sp = record(tmp_path, "legacy_rng_ppo", extra=["--max-mb-per-fn", "0.25"])
@@ -61,12 +56,10 @@ def test_legacy_numpy_and_python_random(tmp_path):
     assert done["driver_given"] is False and done["max_mb_per_fn"] == 0.25
     assert set(s["lowp"]["ran_f32"]) >= {"physics_step"} and not s["lowp"]["skipped"]
 
-
 def test_one_big_function_loop(tmp_path):
     out, s, rep, sp = record(tmp_path, "bigloop_ppo")
     assert rep["identical"], rep
     assert "cartpole_step" in step_names(sp)
-
 
 def test_inline_loop_says_what_is_needed(tmp_path):
     src = tmp_path / "inline.py"
@@ -76,7 +69,6 @@ def test_inline_loop_says_what_is_needed(tmp_path):
                         sys.executable, str(src)], cwd=str(tmp_path), capture_output=True, text=True)
     msg = p.stdout + p.stderr
     assert "no training step found" in msg and "--driver" in msg, msg[-2000:]
-
 
 def test_walk_module_before_init():
     torch = pytest.importorskip("torch")

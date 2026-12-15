@@ -1,7 +1,3 @@
-# tfa_project.cmake - CMAKE_PROJECT_INCLUDE of the record build (set by tfa_record.cmake).
-# Adds named-root adapters to known simulation libraries once the top-level directory is configured:
-#   libJSBSim -> tfa_roots_jsbsim.cpp (FGFDMExec state read from its property tree)
-# The user's own sources are not touched.
 get_property(_tfa_deferred GLOBAL PROPERTY TFA_ROOTS_DEFERRED)
 if(NOT _tfa_deferred)
   set_property(GLOBAL PROPERTY TFA_ROOTS_DEFERRED 1)

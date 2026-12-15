@@ -10,10 +10,9 @@ import yaml
 SHIM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIX = os.path.join(SHIM, "..", "tests", "fixtures", "cartpole_ppo")
 sys.path.insert(0, SHIM)
-import tfa_record as R  # noqa: E402
+import tfa_record as R
 
 K = 4
-
 
 @pytest.fixture(scope="module")
 def base(tmp_path_factory):
@@ -27,14 +26,11 @@ def base(tmp_path_factory):
     summary = json.loads(r.stdout.strip().splitlines()[-1])
     return out, summary
 
-
 def spec(out):
     return yaml.safe_load(open(os.path.join(out, "spec.yaml"), encoding="utf-8"))
 
-
 def fixture_spec():
     return yaml.safe_load(open(os.path.join(FIX, "spec.yaml"), encoding="utf-8"))
-
 
 def test_spec_has_cartpole_state_and_problem_size(base):
     s = spec(base[0])
@@ -48,7 +44,6 @@ def test_spec_has_cartpole_state_and_problem_size(base):
     clocks = {x["name"]: x["clock"] for x in s["step_fns"]}
     assert {x["name"]: x["clock"] for x in f["step_fns"]} == clocks
     assert s["hyperparameters"]["clip_coef"] == 0.2 and s["constants"]["GRAVITY"] == 9.8
-
 
 def test_boundary_tensors_recorded_per_step_fn(base):
     s = spec(base[0])
@@ -67,7 +62,6 @@ def test_boundary_tensors_recorded_per_step_fn(base):
     assert rng.get("init_params.uniform@0").size == 9155
     assert rng.get("sample_action.random@0").size == 8
 
-
 def test_truth_done_before_measure_steps(base):
     out = base[0]
     assert os.path.exists(os.path.join(out, "truth", "DONE"))
@@ -75,11 +69,9 @@ def test_truth_done_before_measure_steps(base):
     tags = [l.split()[1] for l in lines if l.strip()]
     assert tags == ["record"] * K + ["measure"] * (8 - K), tags
 
-
 def test_replay_with_recorded_rng_is_identical(base):
     rep = json.load(open(os.path.join(base[0], "truth", "replay.json")))
     assert rep["identical"] and rep["compared"] > 1000, rep
-
 
 def test_lowp_differs_but_close(base):
     out = base[0]
@@ -94,7 +86,6 @@ def test_lowp_differs_but_close(base):
     assert not base[1]["lowp"]["skipped"], base[1]["lowp"]["skipped"]
     assert spec(out)["fp32_ok"] is True
 
-
 def test_heldout_uses_other_seed(base):
     out = base[0]
     hi = R.StFile(os.path.join(out, "truth", "seed0.safetensors"))
@@ -107,13 +98,11 @@ def test_heldout_uses_other_seed(base):
     hz = json.load(open(os.path.join(out, "horizon.json")))
     assert hz["perturb_ulp"] == 1 and 0 < hz["h"] and "physics_step/out/0" in hz["per_name"]
 
-
 def test_insensitive_case_flagged(base):
     rep = json.load(open(os.path.join(base[0], "truth", "insensitive.json")))
     assert "terminal" in rep["insensitive"], rep["by_fn"]
     assert "physics_step" not in rep["insensitive"] and "mlp_forward_train" not in rep["insensitive"]
     assert all("@" in c for c in rep["cases"])
-
 
 def test_l3_truth_from_episodes(base):
     l3 = R.StFile(os.path.join(base[0], "truth", "l3.safetensors"))

@@ -1,4 +1,3 @@
-# sim card placement (Task E1). Every id of ontology/cards/sim.md.
 - id: fixed-capacity-buffers
   place: generator:arena_once
   note: every buffer sized at generation from contract capacities; zero allocation in the step

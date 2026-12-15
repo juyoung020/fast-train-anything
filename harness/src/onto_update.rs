@@ -620,7 +620,7 @@ fn transact(root: &Path, o: &Opts, staged: &[(String, Job, Staged)], queries: &P
                 pl.retain(|x| x.id != r.id);
                 pl.push(crate::placement_types::Placement { id: r.id.clone(), place, note: r.note.clone().filter(|n| !n.trim().is_empty()) });
             }
-            crate::onto_place::save_with_header(&p, &pl)?;
+            crate::onto_place::save(&p, &pl)?;
         }
         log.push(format!("placements from packets: {}", rows.len()));
     }

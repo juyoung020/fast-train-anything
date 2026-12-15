@@ -1,14 +1,3 @@
-// GPU fixture for the graph / op / region / memory / comm / zone features of fta-prof.
-//   prof_features <steps> <mode> [ops] [comm] [regions] [oom] [zones] [allocstep] [extra=<us>]
-// mode: eager (many tiny launches per step), graph (captured once, replayed), recapture (captured
-// and instantiated every step). Options:
-//   ops      mark ops with fta_op_begin/end (resolved from the loaded fta_gpu_trace injection)
-//   comm     run an "ncclDevKernel_AllReduce" stand-in on a second stream, half overlapped
-//   regions  time two regions inside `work` with fta_region.cuh (FTA_REGION_OUT)
-//   oom      request 1 TiB at the end (allocation fails -> OOM snapshot)
-//   zones    host zones through fta_instr's C ABI (library from FTA_INSTR_LIB)
-//   allocstep cudaMalloc/cudaFree inside every step
-//   extra=N  N us of host busy-work per step (straggler rank)
 #include <cuda_runtime.h>
 #include <nvtx3/nvToolsExt.h>
 #include <windows.h>
@@ -100,7 +89,7 @@ int main(int argc, char** argv) {
         if (comm) {
             uint64_t op2 = 0;
             if (op_begin) { auto p = payload("allreduce_grads", 77, 1024); op2 = op_begin("c10d::allreduce_", p.data(), (uint32_t)p.size()); }
-            // starts with the step's compute and runs past it: about half overlapped
+
             ncclDevKernel_AllReduce_Sum_f32_RING_LL<<<(n + 255) / 256, 256, 0, s2>>>(c, n);
             if (op_end) op_end(op2);
         }

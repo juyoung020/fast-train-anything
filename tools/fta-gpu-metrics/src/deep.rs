@@ -113,6 +113,7 @@ struct St {
     range_end: Option<Instant>,
     pc: Option<PcSampler>,
     pc_t0: Option<Instant>,
+    pc_end: Option<Instant>,
     pc_agg: Option<PcAgg>,
     sass: Option<SassCollector>,
     sass_t0: Option<Instant>,
@@ -295,6 +296,7 @@ impl St {
     }
 
     fn stop_pc(&mut self) {
+        self.pc_end = Some(Instant::now());
         if let Some(p) = self.pc.take() {
             let polled = p.agg.clone();
             match p.disable() {
@@ -343,7 +345,7 @@ impl St {
             passes: self.kernels.iter().find_map(|k| k.metrics.get("fta__replay_passes")).copied().unwrap_or(0.0) as u32,
             profiler_ms: self.kernels.iter().find_map(|k| k.metrics.get("fta__profiler_ms_total")).copied().unwrap_or(0.0),
             range_ms: range_end.duration_since(self.t0).as_secs_f64() * 1e3,
-            pc_ms: self.pc_t0.map(|t| t.elapsed().min(self.cfg.pc).as_secs_f64() * 1e3).unwrap_or(0.0),
+            pc_ms: self.pc_t0.map(|a| self.pc_end.unwrap_or_else(Instant::now).duration_since(a).as_secs_f64() * 1e3).unwrap_or(0.0),
             pc_samples, wall_ms: self.t0.elapsed().as_secs_f64() * 1e3, complete,
             sass_ms: match (self.sass_t0, self.sass_end) { (Some(a), Some(b)) => b.duration_since(a).as_secs_f64() * 1e3, _ => 0.0 },
             hot, hot_lines, stage_share,
@@ -427,6 +429,7 @@ impl St {
                     fn finalize(&mut self, ctx_alive: bool) {
         if ctx_alive {
             if self.phase == Phase::Range { self.end_range_phase(); }
+            if self.phase == Phase::Pc { self.stop_pc(); }
             if self.phase == Phase::Sass { self.end_sass_phase(); }
         } else if matches!(self.phase, Phase::Range | Phase::Sass) {
             self.errors.push(format!("target exited in phase {:?}; profiler not torn down by us", self.phase));
@@ -477,6 +480,8 @@ unsafe extern "C" fn callback(_u: *mut c_void, domain: u32, cbid: u32, cbdata: *
     IN_CB.with(|f| f.set(false));
 }
 
+const PC_ENOUGH: u64 = 100_000;
+
 fn spawn_pc_worker(ctx: usize, dur: Duration) {
     let r = std::thread::Builder::new().name("fta-metrics-pc".into()).spawn(move || {
         if let Ok(c) = ffi::cuda() { unsafe { let _ = (c.cuCtxSetCurrent)(ctx as CUcontext); } }
@@ -486,7 +491,8 @@ fn spawn_pc_worker(ctx: usize, dur: Duration) {
             if DONE.load(Ordering::Relaxed) { return; }
             let mut g = match ST.lock() { Ok(g) => g, Err(p) => p.into_inner() };
             let Some(st) = g.as_mut() else { return };
-            if Instant::now() >= end {
+            if let Some(p) = st.pc.as_mut() { if let Err(e) = p.poll() { st.errors.push(format!("pc poll: {e}")); } }
+            if Instant::now() >= end || st.pc.as_ref().is_some_and(|p| p.agg.total_samples >= PC_ENOUGH) {
                 dlog!("pc stop");
                 st.stop_pc();
                 let sass = st.cfg.sass.min(st.cfg.budget.mul_f64(0.9).saturating_sub(st.t0.elapsed()));
@@ -500,7 +506,6 @@ fn spawn_pc_worker(ctx: usize, dur: Duration) {
                 st.write(true);
                 return;
             }
-            if let Some(p) = st.pc.as_mut() { if let Err(e) = p.poll() { st.errors.push(format!("pc poll: {e}")); } }
         }
     });
     if let Err(e) = r { eprintln!("fta-gpu-metrics: pc thread: {e}"); }
@@ -529,7 +534,7 @@ pub fn init(cfg: DeepCfg) -> Result<(), String> {
     let now = Instant::now();
     *ST.lock().map_err(|e| e.to_string())? = Some(St {
         cfg, filter, t0: now, phase: Phase::Range, deep, kernels: Vec::new(), launch: BTreeMap::new(), names: HashMap::new(), dev: None,
-        last_new: now, range_end: None, pc: None, pc_t0: None, pc_agg: None,
+        last_new: now, range_end: None, pc: None, pc_t0: None, pc_end: None, pc_agg: None,
         sass: None, sass_t0: None, sass_end: None, sass_seen: Vec::new(), sass_agg: None, errors: Vec::new(),
     });
     let (sub_f, en_cb) = (c.cuptiSubscribe.ok_or("cuptiSubscribe missing")?, c.cuptiEnableCallback.ok_or("cuptiEnableCallback missing")?);

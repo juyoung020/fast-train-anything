@@ -23,7 +23,6 @@ MAX_STEPS = 500
 OBS_DIM = 4
 N_ACT = 2
 
-
 def physics_step(state, action):
     x, x_dot, theta, theta_dot = state[:, 0], state[:, 1], state[:, 2], state[:, 3]
     force = np.where(action == 1, FORCE_MAG, -FORCE_MAG)
@@ -33,10 +32,8 @@ def physics_step(state, action):
     xacc = temp - POLEMASS_LENGTH * thetaacc * costheta / TOTAL_MASS
     return np.stack([x + TAU * x_dot, x_dot + TAU * xacc, theta + TAU * theta_dot, theta_dot + TAU * thetaacc], axis=1)
 
-
 def check_done(state, t):
     return (np.abs(state[:, 0]) > X_LIMIT) | (np.abs(state[:, 2]) > THETA_LIMIT) | (t >= MAX_STEPS)
-
 
 def reset_envs(state, t, done):
     """done envs: fresh state from the global numpy RNG."""
@@ -44,7 +41,6 @@ def reset_envs(state, t, done):
     for e in np.flatnonzero(done):
         state[e] = np.random.uniform(-0.05, 0.05, OBS_DIM)
     return state, np.where(done, 0, t)
-
 
 def init_weights(hidden):
     """Gaussian init scaled by 1/sqrt(fan_in) with np.random.randn (legacy global RNG)."""
@@ -55,12 +51,10 @@ def init_weights(hidden):
             w[f"{net}_b{i}"] = np.zeros(b, np.float32)
     return w
 
-
 def forward(w, net, x):
     h1 = np.tanh(x @ w[f"{net}_w0"] + w[f"{net}_b0"])
     h2 = np.tanh(h1 @ w[f"{net}_w1"] + w[f"{net}_b1"])
     return h2 @ w[f"{net}_w2"] + w[f"{net}_b2"], (x, h1, h2)
-
 
 def backward(w, net, cache, dout, grads):
     x, h1, h2 = cache
@@ -73,11 +67,9 @@ def backward(w, net, cache, dout, grads):
     grads[f"{net}_w0"] = x.T @ dz1
     grads[f"{net}_b0"] = dz1.sum(0)
 
-
 def softmax(z):
     e = np.exp(z - z.max(1, keepdims=True))
     return e / e.sum(1, keepdims=True)
-
 
 def sample_actions(probs):
     """One Python random.random() per env (inverse CDF)."""
@@ -85,7 +77,6 @@ def sample_actions(probs):
     for e in range(len(probs)):
         actions[e] = 0 if random.random() < probs[e, 0] else 1
     return actions
-
 
 def discounted_advantages(rewards, dones, values, gamma, lam):
     T = rewards.shape[0]
@@ -97,7 +88,6 @@ def discounted_advantages(rewards, dones, values, gamma, lam):
         last = delta + gamma * lam * nonterminal * last
         adv[t] = last
     return adv, adv + values[:T]
-
 
 def ppo_grads(w, obs, act, old_logp, adv, ret, clip, ent_coef, vf_coef):
     m = len(obs)
@@ -123,7 +113,6 @@ def ppo_grads(w, obs, act, old_logp, adv, ret, clip, ent_coef, vf_coef):
     loss = np.maximum(pg1, pg2).mean() - ent_coef * entropy.mean() + vf_coef * 0.5 * ((v - ret) ** 2).mean()
     return loss, grads
 
-
 def adam_step(w, grads, opt, lr, max_norm=0.5, b1=0.9, b2=0.999, eps=1e-5):
     norm = math.sqrt(sum(float((g * g).sum()) for g in grads.values()))
     scale = min(max_norm / (norm + 1e-6), 1.0)
@@ -135,7 +124,6 @@ def adam_step(w, grads, opt, lr, max_norm=0.5, b1=0.9, b2=0.999, eps=1e-5):
         mh = opt["m"][k] / (1 - b1 ** opt["n"])
         vh = opt["v"][k] / (1 - b2 ** opt["n"])
         w[k] = (w[k] - lr * mh / (np.sqrt(vh) + eps)).astype(np.float32)
-
 
 def train_iteration(w, opt, env, it, a):
     n, T = a.n_env, a.t_len
@@ -171,14 +159,13 @@ def train_iteration(w, opt, env, it, a):
     loss = 0.0
     for _ in range(4):
         random.shuffle(idx)
-        start = random.randint(0, mb - 1)  # rotate the minibatch boundaries
+        start = random.randint(0, mb - 1)
         order = np.array(idx[start:] + idx[:start])
         for s in range(0, B, mb):
             i = order[s:s + mb]
             loss, grads = ppo_grads(w, obs_f[i], act_f[i], logp_f[i], adv_f[i], ret_f[i], 0.2, 0.01, 0.5)
             adam_step(w, grads, opt, lr)
     return finished, float(loss), lr
-
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -215,7 +202,6 @@ def main():
             print(f"iter={it} global_step={step} episodic_return={ret:.2f} loss={loss:.4f} sps={sps:.0f}", flush=True)
     if log:
         f.close()
-
 
 if __name__ == "__main__":
     main()

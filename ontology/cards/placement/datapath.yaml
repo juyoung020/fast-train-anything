@@ -1,4 +1,3 @@
-# Placement of datapath card techniques (E1f). Format: harness/src/placement_types.rs
 - id: persistent-disk-result-cache
   place: slot:mlp
   note: '[not in part:gemm_lt yet — implement in the slot] pick the cuBLASLt algo once at Runner setup per (shape, epilogue) (heuristic, optionally time top-k) and keep it in the plan; never query inside the step'

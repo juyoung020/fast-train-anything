@@ -1,5 +1,3 @@
-# Fixture target (not shipped): a Python program with one hot function, a sleeping thread
-# and a lock-contended pair, for fta-cpu-prof tests.
 import sys, threading, time
 
 def hot_python_function(n):

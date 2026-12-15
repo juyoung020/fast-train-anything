@@ -1,5 +1,3 @@
-# Labeled agent queries for `tfa onto eval`. Written from the need, not from technique titles;
-# `expect` lists every technique id that correctly answers the need (any one counts).
 - q: "Adam update reads params, grads and both moments in separate kernels — fuse into one pass"
   expect: [fused-optimizer-kernel, multi-tensor-fused-optimizer-step, graph-capturable-optimizer]
 - q: "no heap allocation in the step loop, preallocate everything up front"
@@ -27,7 +25,7 @@
 - q: "limit registers per thread to raise occupancy"
   expect: [register-cap-sweep]
 - q: "many .item() calls in the training loop each force a sync"
-  expect: [batched-host-scalar-reads, no-host-sync]  # no-host-sync added after review: same need
+  expect: [batched-host-scalar-reads, no-host-sync]
 - q: "물리 시뮬 하위 스텝을 파이썬 루프 대신 scan 으로 돌리기"
   expect: [substeps-in-kernel]
 - q: "관측값을 월드 좌표 대신 에이전트 기준 상대 좌표로"

@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+## [0.12.25] - 2026-12-15
+
+### Changed
+- deep pass의 PC 샘플링은 표본 100,000개가 모이면 바로 끝내고 SASS 지표로 넘어감: 짧은 측정 대상(cartpole10 0.3 s)도 끝나기 전에 SASS 실행 횟수까지 받음(핫 PC 32개 모두 SASS·소스 줄, 측정 완료)
+- 기법 카드 묶음은 모듈 목록(`native_cli::MODULES`) 하나에 `v2`·`none`을 붙여 만듦(같은 목록이 두 곳에 있던 것)
+
+### Removed
+- 저장소 코드·설정·평가 프로젝트·테스트 fixture의 주석 전부(68 파일), 생성기가 붙이던 머리 주석(`card_map.yaml`·`parts_backlog.yaml`·`standard_terms.txt`·생성 Cargo.toml), 배치 파일 머리 주석을 보존하던 코드
+- 쓰지 않는 `dropped_samples`, 새니타이저의 쓰지 않는 구조체·필드
+
+### Fixed
+- deep pass PC 표본 수가 0으로 나옴: CUPTI 합계 칸 대신 모은 PC별 표본을 더함(cartpole10 0 → 3,337,814)
+- PC 샘플링 시간이 결과를 쓴 시각까지로 잡힘: 샘플링을 끈 시각까지로
+
 ## [0.12.24] - 2026-12-15
 
 ### Changed
@@ -552,7 +566,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.24...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.25...HEAD
+[0.12.25]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.24...v0.12.25
 [0.12.24]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.23...v0.12.24
 [0.12.23]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.22...v0.12.23
 [0.12.22]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.21...v0.12.22

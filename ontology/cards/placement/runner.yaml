@@ -1,5 +1,3 @@
-# Placement of ontology/cards/runner.md (549 ids). Format: harness/src/placement_types.rs.
-# Card order kept. Vocabulary: ontology/cards/vocab.yaml only.
 - id: warp-shuffle-reduction
   place: part:reduce
   note: warp_reduce = __shfl_xor_sync butterfly; block_reduce = shuffle within warps then one smem slot per warp; row stats (logsumexp, mean/var) use it, no per-element smem

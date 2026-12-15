@@ -21,7 +21,6 @@ pub struct PcAgg {
     pub pcs: Vec<(u64, u64, u32)>,
     pub pc_counts: Vec<u32>,
     pub total_samples: u64,
-    pub dropped_samples: u64,
 }
 
 impl PcAgg {
@@ -65,6 +64,7 @@ impl PcAgg {
             let slot = self.slot_of.get(ri as usize).copied().unwrap_or(u32::MAX);
             if slot == u32::MAX { continue; }
             self.kernel_counts[k as usize * nr + slot as usize] += n as u64;
+            self.total_samples += n as u64;
             self.pc_counts[row * nr + slot as usize] += n;
         }
     }
@@ -174,8 +174,6 @@ impl PcSampler {
 
     fn consume(&mut self) {
         let d = &*self.data;
-        self.agg.total_samples += d.totalSamples;
-        self.agg.dropped_samples += d.droppedSamples;
         for i in 0..d.totalNumPcs.min(self.pcdata.len()) {
             let pc = &mut self.pcdata[i];
             let name = if pc.functionName.is_null() { "<unknown>" } else { unsafe { std::ffi::CStr::from_ptr(pc.functionName) }.to_str().unwrap_or("<non-utf8>") };

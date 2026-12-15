@@ -59,8 +59,6 @@ struct MemoryData { address: u64, size: u64, ctx: P, device: c_int, stream: P, h
 #[repr(C)]
 struct VirtualRange { address: u64, size: u64 }
 #[repr(C)]
-struct SyncData { ctx: P, stream: P, h_stream: P, green: P }
-#[repr(C)]
 struct LaunchData {
     ctx: P, stream: P, h_stream: P, module: P, function: P, function_name: *const c_char,
     grid: [u32; 3], block: [u32; 3], cluster: [u32; 3], grid_id: u64, h_launch: P, device: c_int,
@@ -229,7 +227,7 @@ impl Cfg {
 }
 
 #[derive(Clone)]
-struct AllocInfo { end: u64, shadow: u64, rshadow: u64, flags: u32, ctx: usize, kind: &'static str }
+struct AllocInfo { end: u64, shadow: u64, rshadow: u64, ctx: usize, kind: &'static str }
 
 struct Ctx {
     view_ring: u64,
@@ -386,7 +384,7 @@ impl State {
             } else { self.stats.grace_untracked_bytes += d.size; }
         }
         let kind = if host { "host" } else if d.flags & MEM_FLAG_MODULE != 0 { "module" } else if d.flags & MEM_FLAG_MANAGED != 0 { "managed" } else { "device" };
-        self.allocs.insert(d.address, AllocInfo { end: d.address + d.size, shadow, rshadow, flags: d.flags, ctx: d.ctx as usize, kind });
+        self.allocs.insert(d.address, AllocInfo { end: d.address + d.size, shadow, rshadow, ctx: d.ctx as usize, kind });
         self.alloc_ver += 1;
     }
     fn mem_free(&mut self, addr: u64) {
@@ -712,7 +710,7 @@ unsafe extern "system" fn callback(_ud: P, domain: u32, cbid: u32, data: *const 
         (DOM_RESOURCE, CB_DEV_FREE) | (DOM_RESOURCE, CB_HOST_FREE) | (DOM_RESOURCE, CB_FREE_ASYNC) => { let d = &*(data as *const MemoryData); s.mem_free(d.address); }
         (DOM_RESOURCE, CB_VIRT_RESERVE) => {
             let d = &*(data as *const VirtualRange);
-            if d.size > 0 { s.allocs.insert(d.address, AllocInfo { end: d.address + d.size, shadow: 0, rshadow: 0, flags: 0, ctx: 0, kind: "virtual" }); s.alloc_ver += 1; }
+            if d.size > 0 { s.allocs.insert(d.address, AllocInfo { end: d.address + d.size, shadow: 0, rshadow: 0, ctx: 0, kind: "virtual" }); s.alloc_ver += 1; }
         }
         (DOM_RESOURCE, CB_VIRT_RELEASE) => { let d = &*(data as *const VirtualRange); s.mem_free(d.address); }
         (DOM_LAUNCH, CB_LAUNCH_BEGIN) => s.launch(&*(data as *const LaunchData)),

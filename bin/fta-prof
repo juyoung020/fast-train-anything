@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Plugin bin/ launcher (on the Bash tool's PATH while the plugin is enabled): runs <plugin>/dist/fta-prof.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 for f in "$ROOT/dist/fta-prof.exe" "$ROOT/dist/fta-prof"; do
   [ -f "$f" ] && CLAUDE_PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-$ROOT}" exec "$f" "$@"

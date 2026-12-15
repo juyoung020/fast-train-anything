@@ -1,7 +1,3 @@
-# Hand-written example of the spec C1 records for reference.py (T0). Shape of
-# `.tfa/baseline/spec.yaml` (harness/src/spec_types.rs); lanes that start before C1 lands
-# (D1, D2, F1) may use it. Counts are for --seed 0 and k = 64 recorded iterations (measured).
-# C1's recorder output for this fixture must agree on every name below.
 version: 1
 entry: [python, reference.py, --seed, "0", --iters, "1000"]
 algo_guess: ppo

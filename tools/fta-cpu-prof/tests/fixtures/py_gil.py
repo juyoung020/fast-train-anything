@@ -1,6 +1,3 @@
-# GIL fixture: a spinning thread (holds the GIL), a sleeper (never holds it while sleeping) and,
-# unless argv[2] == "noblock", a thread that blocks in native code WITHOUT releasing the GIL
-# (ctypes.PyDLL keeps the GIL across the call). OS thread names are set for the profiler.
 import ctypes, sys, threading, time
 
 dur = float(sys.argv[1]) if len(sys.argv) > 1 else 1.5
@@ -18,7 +15,7 @@ def name(n):
     if WIN:
         k32.SetThreadDescription(k32.GetCurrentThread(), n)
     else:
-        libc.prctl(15, n.encode()[:15], 0, 0, 0)  # PR_SET_NAME
+        libc.prctl(15, n.encode()[:15], 0, 0, 0)
 
 def spin():
     name("py-spin")
@@ -36,7 +33,7 @@ def gil_blocker():
     pk = ctypes.PyDLL("kernel32") if WIN else ctypes.PyDLL(None)
     while time.perf_counter() < end:
         if WIN:
-            pk.Sleep(20)  # GIL held for 20 ms while blocked
+            pk.Sleep(20)
         else:
             pk.usleep(20000)
         time.sleep(0.005)

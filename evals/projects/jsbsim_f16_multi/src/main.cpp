@@ -1,5 +1,3 @@
-// f16_multi: N JSBSim 1.3.0 F-16s, random stick policy, deterministic per --seed.
-//   f16_multi --seed 0 --n-aircraft 4 --steps 400 [--root <jsbsim dir>]
 #include <cstdio>
 #include <cstdlib>
 #include <string>

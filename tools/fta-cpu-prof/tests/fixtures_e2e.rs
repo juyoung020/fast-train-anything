@@ -206,7 +206,7 @@ fn python_frames_every_installed_version() {
         let top = r.hot_python_functions.first().map(|h| h.0.clone()).unwrap_or_default();
         let chain = r.folded_cpu.iter().any(|(k, _)| k.contains("py:outer_step (py_hot.py);py:hot_python_function (py_hot.py)"));
         eprintln!("3.{minor}: {:?} top {top:?} chain {chain}", r.python);
-        if !(r.python.frames_recovered && top.starts_with("hot_python_function") && top.ends_with("py_hot.py:8)") && chain) {
+        if !(r.python.frames_recovered && top.starts_with("hot_python_function") && top.ends_with("py_hot.py:6)") && chain) {
             failed.push(format!("3.{minor} ({py}): {:?} top {top:?} chain {chain}", r.python));
         }
     }
@@ -396,7 +396,7 @@ fn python_frames_free_threaded() {
         let top = r.hot_python_functions.first().map(|h| h.0.clone()).unwrap_or_default();
         let chain = r.folded_cpu.iter().any(|(k, _)| k.contains("py:outer_step (py_hot.py);py:hot_python_function (py_hot.py)"));
         eprintln!("3.{minor}t: {:?} top {top:?} chain {chain} gil {:?}", r.python, r.gil.reason);
-        assert!(r.python.frames_recovered && top.starts_with("hot_python_function") && top.contains("py_hot.py:8") && chain, "3.{minor}t");
+        assert!(r.python.frames_recovered && top.starts_with("hot_python_function") && top.contains("py_hot.py:6") && chain, "3.{minor}t");
         assert!(!r.gil.available, "free-threaded: no GIL");
     }
 }

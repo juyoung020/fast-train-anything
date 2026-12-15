@@ -84,7 +84,7 @@ LOOP:
   add.f32 s1, s1, f4; add.f32 s1, s1, f5; add.f32 s1, s1, f6; add.f32 s1, s1, f7;
   add.f32 s2, s2, f8; add.f32 s2, s2, f9; add.f32 s2, s2, f10; add.f32 s2, s2, f11;
   add.f32 s3, s3, f12; add.f32 s3, s3, f13; add.f32 s3, s3, f14; add.f32 s3, s3, f15;
-  mov.b32 r4, f0; add.u32 r1, r1, r4; // data is 0: same address, but ptxas cannot CSE loads across unrolled iterations
+  mov.b32 r4, f0; add.u32 r1, r1, r4;
   add.u32 r1, r1, 32; sub.u32 r0, r0, 1; bra LOOP;
 DONE:
   add.f32 s0, s0, s1; add.f32 s2, s2, s3; add.f32 s0, s0, s2;

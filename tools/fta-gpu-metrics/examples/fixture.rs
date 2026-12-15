@@ -46,7 +46,7 @@ fn main() -> Result<(), String> {
             let agg = s.disable()?;
             let mut ks = Vec::new();
             agg.fill(&mut ks);
-            println!("total_samples={} dropped={}", agg.total_samples, agg.dropped_samples);
+            println!("total_samples={}", agg.total_samples);
             for k in ks { println!("kernel={} samples={:?}", k.name, k.metrics.get("fta__pc_samples")); for (r, f) in k.stall { println!("  {r}={f:.3}"); } }
         }
         Some("--pm") => {

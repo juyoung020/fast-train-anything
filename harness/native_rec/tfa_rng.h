@@ -45,7 +45,7 @@ template <> inline __attribute__((no_instrument_function)) std::mt19937_64::resu
     return (result_type)tfa_rng_draw(4, __z);
 }
 #undef TFA_MT_BODY
-#endif /* __cplusplus */
+#endif
 
 #define rand() tfa_rand()
-#endif /* TFA_RNG_H */
+#endif

@@ -1,4 +1,3 @@
-# CPU-only fixture for fta-prof end-to-end tests (no CUDA). Pure-Python hot loop + lock contention.
 import sys, threading, time
 
 lock = threading.Lock()

@@ -1,4 +1,3 @@
-# obs module technique placement (Task E1). Format: harness/src/placement_types.rs
 - id: shared-memory-stencil-cache
   place: slot:observe
 - id: static-small-matrices

@@ -1,10 +1,15 @@
-use crate::cardbuild::{validate_briefs, MODULES, REF_MARK};
+use crate::cardbuild::{validate_briefs, REF_MARK};
+use crate::native_cli::MODULES;
 use crate::util::Outcome;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-pub const BUCKETS: &[&str] = &["sim", "obs", "policy", "algo", "runner", "datapath", "verify", "v2", "none"];
+const OTHER_BUCKETS: &[&str] = &["v2", "none"];
+
+pub fn buckets() -> impl Iterator<Item = &'static str> {
+    MODULES.iter().chain(OTHER_BUCKETS).copied()
+}
 
 fn technique_ids(root: &Path) -> Result<BTreeSet<String>, String> {
     let s = std::fs::read_to_string(root.join("ontology/TECHNIQUES.md")).map_err(|e| format!("TECHNIQUES.md: {e}"))?;
@@ -37,15 +42,15 @@ pub fn coverage(root: &Path) -> Result<Outcome, String> {
     let raw = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
     let map: BTreeMap<String, serde_yaml::Value> = serde_yaml::from_str(&raw).map_err(|e| format!("card_map.yaml: {e}"))?;
     let mut cards = BTreeMap::new();
-    for b in BUCKETS {
-        cards.insert(*b, card_ids(root, b)?);
+    for b in buckets() {
+        cards.insert(b, card_ids(root, b)?);
     }
     let missing: Vec<&String> = tech.iter().chain(idx.iter()).filter(|i| !map.contains_key(*i)).collect::<BTreeSet<_>>().into_iter().collect();
     let unknown: Vec<&String> = map.keys().filter(|i| !known.contains(*i)).collect();
     let mut absent = vec![];
     let mut bad_bucket = vec![];
     let mut no_reason = vec![];
-    let mut counts: BTreeMap<&str, usize> = BUCKETS.iter().map(|b| (*b, 0)).collect();
+    let mut counts: BTreeMap<&str, usize> = buckets().map(|b| (b, 0)).collect();
     let mut multi = 0;
     let mut mod_map: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (id, v) in &map {
@@ -53,7 +58,7 @@ pub fn coverage(root: &Path) -> Result<Outcome, String> {
         if mods.is_empty() {
             bad_bucket.push(format!("{id}: no modules"));
         }
-        if mods.iter().filter(|m| BUCKETS[..7].contains(&m.as_str())).count() > 1 {
+        if mods.iter().filter(|m| MODULES.contains(&m.as_str())).count() > 1 {
             multi += 1;
         }
         for m in &mods {
@@ -124,8 +129,8 @@ pub fn card_opts(root: &Path, name: &str, all: bool) -> Result<Outcome, String> 
     if name == "rebuild" {
         return crate::cardbuild::build_opts(root, true);
     }
-    if !BUCKETS.contains(&name) {
-        return Err(format!("unknown card `{name}` (one of {}, coverage or build)", BUCKETS.join(", ")));
+    if !buckets().any(|b| b == name) {
+        return Err(format!("unknown card `{name}` (one of {}, coverage or build)", buckets().collect::<Vec<_>>().join(", ")));
     }
     let p = root.join(format!("ontology/cards/{name}.md"));
     let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -156,7 +161,7 @@ mod tests {
         let missing: Vec<&String> = tech.iter().filter(|i| !idx.contains(*i)).collect();
         assert!(missing.is_empty(), "TECHNIQUES.md ids missing from index.json: {missing:?}");
         let mut owner: BTreeMap<String, usize> = BTreeMap::new();
-        for b in BUCKETS {
+        for b in buckets() {
             for i in card_ids(root, b).unwrap() {
                 *owner.entry(i).or_default() += 1;
             }

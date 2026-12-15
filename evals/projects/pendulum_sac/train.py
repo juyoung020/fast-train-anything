@@ -22,7 +22,6 @@ import time
 
 import numpy as np
 
-# Pendulum-v1
 G = 10.0
 M = 1.0
 L = 1.0
@@ -35,9 +34,6 @@ ACT_DIM = 1
 LOG_STD_MIN, LOG_STD_MAX = -5.0, 2.0
 LOG_2PI = math.log(2 * math.pi)
 
-
-# ----------------------------------------------------------------------------- environment
-
 def physics_step(state, torque):
     """state [n,2] f64 (theta, theta_dot), torque [n,1] -> (next state, reward f32 [n])."""
     th, thdot = state[:, 0], state[:, 1]
@@ -48,7 +44,6 @@ def physics_step(state, torque):
     newth = th + newthdot * DT
     return np.stack([newth, newthdot], axis=1), (-cost).astype(np.float32)
 
-
 def reset_done(state, t, done, rng):
     """Auto-reset done envs: one uniform [n,2] draw scaled to theta in [-pi, pi), theta_dot in [-1, 1)."""
     n = int(done.sum())
@@ -57,19 +52,11 @@ def reset_done(state, t, done, rng):
         state[done] = rng.uniform(-1.0, 1.0, size=(n, 2)) * np.array([math.pi, 1.0])
     return state, np.where(done, 0, t)
 
-
 def observe(state):
     return np.stack([np.cos(state[:, 0]), np.sin(state[:, 0]), state[:, 1]], axis=1).astype(np.float32)
 
-
-# ----------------------------------------------------------------------------- networks
-# Each network is one flat f32 vector, packing W1[in,h] b1[h] W2[h,h] b2[h] W3[h,out] b3[out] (x @ W + b).
-#   actor : in = obs, out = 2*act (mean, raw log_std)
-#   q1, q2: in = obs + act, out = 1
-
 def net_shapes(n_in, hidden, n_out):
     return [(n_in, hidden), (hidden,), (hidden, hidden), (hidden,), (hidden, n_out), (n_out,)]
-
 
 def unpack(params, shapes):
     views, off = [], 0
@@ -78,7 +65,6 @@ def unpack(params, shapes):
         views.append(params[off:off + k].reshape(s))
         off += k
     return views
-
 
 def init_net(shapes, rng):
     """nn.Linear default init: U(+-1/sqrt(fan_in)) per tensor, one draw each."""
@@ -89,14 +75,12 @@ def init_net(shapes, rng):
         parts.append(rng.uniform(-bound, bound, size=s).astype(np.float32))
     return np.concatenate([p.ravel() for p in parts])
 
-
 def mlp_forward(params, x, shapes):
     """ReLU MLP. Returns (out, cache) with the activations needed by mlp_backward."""
     w1, b1, w2, b2, w3, b3 = unpack(params, shapes)
     h1 = np.maximum(x @ w1 + b1, 0)
     h2 = np.maximum(h1 @ w2 + b2, 0)
     return h2 @ w3 + b3, (x, h1, h2)
-
 
 def mlp_backward(params, cache, dout, shapes):
     """(d params flat, d input) from d out."""
@@ -113,9 +97,6 @@ def mlp_backward(params, cache, dout, shapes):
     grads = [x.T @ dz1, dz1.sum(axis=0), dw2, db2, dw3, db3]
     return np.concatenate([g.ravel() for g in grads]).astype(np.float32), dx
 
-
-# ----------------------------------------------------------------------------- SAC pieces
-
 def actor_sample(actor, obs, shapes, rng):
     """Reparameterized tanh-Gaussian sample. Returns (action [n,act], logp [n], cache for actor_backward)."""
     out, mcache = mlp_forward(actor, obs, shapes)
@@ -130,7 +111,6 @@ def actor_sample(actor, obs, shapes, rng):
     logp = (-0.5 * eps * eps - log_std - 0.5 * LOG_2PI - np.log(squash)).sum(axis=1)
     return (y * MAX_TORQUE).astype(np.float32), logp.astype(np.float32), (mcache, tr, std, eps, y, squash)
 
-
 def actor_backward(actor, cache, dlogp, daction, shapes):
     """d actor params from d logp [n] and d action [n,act] (reparameterized: eps fixed)."""
     mcache, tr, std, eps, y, squash = cache
@@ -141,7 +121,6 @@ def actor_backward(actor, cache, dlogp, daction, shapes):
     draw = dlog_std * 0.5 * (LOG_STD_MAX - LOG_STD_MIN) * (1 - tr * tr)
     g, _ = mlp_backward(actor, mcache, np.concatenate([dmean, draw], axis=1).astype(np.float32), shapes)
     return g
-
 
 def critic_update(st, b, hp, rng):
     """Twin-Q TD update on batch b. Returns (q1 loss, q2 loss, mean q1)."""
@@ -165,7 +144,6 @@ def critic_update(st, b, hp, rng):
             q1_mean = float(q.mean())
     return out[0], out[1], q1_mean
 
-
 def actor_alpha_update(st, b, hp, rng):
     """Actor loss mean(alpha * logp - min Q) and alpha loss -mean(alpha * (logp + target_entropy)). Returns (actor loss, alpha loss)."""
     na, ql, qs = st["shapes"]
@@ -175,7 +153,7 @@ def actor_alpha_update(st, b, hp, rng):
     q1, c1 = mlp_forward(st["q1"], sa, qs)
     q2, c2 = mlp_forward(st["q2"], sa, qs)
     m = sa.shape[0]
-    use1 = (q1 <= q2).astype(np.float32)              # ties -> q1
+    use1 = (q1 <= q2).astype(np.float32)
     dq = np.float32(-1.0 / m)
     _, dsa1 = mlp_backward(st["q1"], c1, dq * use1, qs)
     _, dsa2 = mlp_backward(st["q2"], c2, dq * (1 - use1), qs)
@@ -192,10 +170,8 @@ def actor_alpha_update(st, b, hp, rng):
     st["log_alpha"] = float(la[0])
     return actor_loss, -math.exp(st["log_alpha"]) * gap
 
-
 def soft_update(target, online, tau):
     return ((1 - tau) * target + tau * online).astype(np.float32)
-
 
 def adam_update(params, grad, m, v, step, lr, hp):
     """torch.optim.Adam update (step counts from 1)."""
@@ -208,13 +184,9 @@ def adam_update(params, grad, m, v, step, lr, hp):
     params = params - np.float32(lr / bc1) * m / denom
     return params.astype(np.float32), m.astype(np.float32), v.astype(np.float32)
 
-
 def sample_batch(buf, size, batch, rng):
     idx = rng.integers(0, size, size=batch)
     return {k: v[idx] for k, v in buf.items()}
-
-
-# ----------------------------------------------------------------------------- training loop
 
 def env_step(st, hp, rng):
     """One vectorized env step: act, simulate, store transitions, auto-reset. Returns finished episode returns."""
@@ -227,7 +199,7 @@ def env_step(st, hp, rng):
     state, reward = physics_step(st["state"], action)
     ep_t = st["t"] + 1
     truncated = ep_t >= MAX_STEPS
-    next_obs = observe(state)                       # real next obs (before reset), as with gym final_observation
+    next_obs = observe(state)
     buf, p = st["buf"], st["buf_pos"]
     for e in range(n):
         j = (p + e) % hp["buffer_size"]
@@ -241,7 +213,6 @@ def env_step(st, hp, rng):
     st["global_step"] += n
     return finished
 
-
 def train_step(st, hp, rng):
     """One SAC gradient step (critics, actor + alpha, Polyak targets)."""
     b = sample_batch(st["buf"], st["buf_size"], hp["batch_size"], rng)
@@ -251,7 +222,6 @@ def train_step(st, hp, rng):
     st["q1_t"] = soft_update(st["q1_t"], st["q1"], hp["tau"])
     st["q2_t"] = soft_update(st["q2_t"], st["q2"], hp["tau"])
     return np.array([q1l, q2l, q1m, al, math.exp(st["log_alpha"]), alpha_l], np.float32)
-
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -310,7 +280,6 @@ def main(argv=None):
             finished = []
     if log:
         f.close()
-
 
 if __name__ == "__main__":
     main()
