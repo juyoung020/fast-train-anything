@@ -1,10 +1,10 @@
 # FTA glossary
 
-One name per thing: FTA documents, contract fields, tool output and briefs use these words in these senses. A project's own terms go in its SPEC.md `## Glossary`, same format.
+The shared vocabulary of the user and FTA: one name per thing, used in these senses in what the user reads (REPORT.md, report.html, SPEC.md) and in FTA documents, contract fields, tool output and briefs. A project's own terms go in its SPEC.md `## Glossary`, same format.
 
 ## Core philosophy
 
-1. Expert domain terms pull the domain knowledge the model already has; the glossary uses the field's own words, one word per thing.
+1. The glossary uses the field's own words, one word per thing: the user knows them and they pull the domain knowledge the model already has.
 2. One folder per module; only the contract types cross modules.
 3. Code and runnable steps are the documentation; code has no comments.
 4. Give one safe primitive instead of a rule about a risky pattern.
