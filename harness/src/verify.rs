@@ -895,14 +895,12 @@ struct VarResult {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 struct CaseResult {
     base: String,
     layer: String,
     module: String,
     pass: bool,
     mismatch: Option<Mismatch>,
-    vars: Vec<VarResult>,
     details: J,
 }
 
@@ -971,7 +969,7 @@ fn compare_l1(cx: &mut Ctx, case: &L1Case, vars: &[&Planned], out_dir: &Path, do
     let details = json!(vr.iter().map(|v| json!({"case": v.name, "pass": v.pass, "error": v.error,
         "buffers": v.bufs.iter().map(|b| json!({"buffer": b.key, "ok": b.ok, "missing": b.missing, "shape": b.shape_bad, "sentinel": b.sentinel, "total": b.total,
             "bad_envs": b.bad_envs, "max_err_over_limit": if b.max_ratio.is_finite() { json!(b.max_ratio) } else { json!("inf") }})).collect::<Vec<_>>()})).collect::<Vec<_>>());
-    CaseResult { base: case.name.clone(), layer: "L1".into(), module: case.module.clone(), pass, mismatch, vars: vr, details }
+    CaseResult { base: case.name.clone(), layer: "L1".into(), module: case.module.clone(), pass, mismatch, details }
 }
 
 fn l1_mismatch(cx: &Ctx, case: &L1Case, vr: &[VarResult], uses_rng: bool) -> Mismatch {
@@ -1209,7 +1207,7 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64, error: Op
         }
     }
     let pass = m.is_none();
-    CaseResult { base: p.base.clone(), layer: "L2".into(), module: "runner".into(), pass, mismatch: m, vars: vec![], details: json!({"case": p.staged.name, "horizon": horizon, "exact_steps": exact_n, "ks": ks}) }
+    CaseResult { base: p.base.clone(), layer: "L2".into(), module: "runner".into(), pass, mismatch: m, details: json!({"case": p.staged.name, "horizon": horizon, "exact_steps": exact_n, "ks": ks}) }
 }
 
 fn compare_l3(cx: &mut Ctx, p: &Planned, out_dir: &Path) -> CaseResult {
@@ -1271,7 +1269,7 @@ fn compare_l3(cx: &mut Ctx, p: &Planned, out_dir: &Path) -> CaseResult {
             m = Some(mm);
         }
     }
-    CaseResult { base: "l3".into(), layer: "L3".into(), module: "runner".into(), pass: m.is_none(), mismatch: m, vars: vec![], details: json!({"ks": ks}) }
+    CaseResult { base: "l3".into(), layer: "L3".into(), module: "runner".into(), pass: m.is_none(), mismatch: m, details: json!({"ks": ks}) }
 }
 
 fn g(x: f64) -> String {
@@ -1424,9 +1422,7 @@ pub fn verify(env: &Env, a: &VerifyArgs, may_write_status: bool) -> Res<RunResul
     if staging {
         stage(&mut cx, &mut plan, &in_dir, &replay)?;
         if a.stage {
-            let data = json!({"staged": plan.len(), "dir": in_dir, "cases": plan.iter().map(|p| &p.staged.name).collect::<Vec<_>>()});
             let rep = VerifyReport { verdict: "staged".into(), flags_off, replay, ..Default::default() };
-            let _ = data;
             return Ok(RunResult { report: rep, text: format!("staged {} cases in {} (inputs only)\nnext: native/run --fta-verify, then tfa verify", plan.len(), in_dir.display()) });
         }
     }
@@ -1520,7 +1516,7 @@ pub fn verify(env: &Env, a: &VerifyArgs, may_write_status: bool) -> Res<RunResul
         if setup_fail.is_some() {
             let fake: Vec<CaseResult> = plan
                 .iter()
-                .map(|p| CaseResult { base: p.base.clone(), layer: p.staged.layer.clone(), module: p.staged.module.clone(), pass: false, mismatch: None, vars: vec![], details: J::Null })
+                .map(|p| CaseResult { base: p.base.clone(), layer: p.staged.layer.clone(), module: p.staged.module.clone(), pass: false, mismatch: None, details: J::Null })
                 .collect();
             note = write_status(env, a, &cx, &fake, false)?;
         } else {

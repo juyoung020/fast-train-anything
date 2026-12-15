@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+## [0.12.24] - 2026-12-15
+
+### Changed
+- 코드 생성기가 계약 헤더·실행 래퍼·L1 테스트·실행 표에 주석을 써 넣고 파일에 쓸 때 다시 지우던 것을 생성 단계에서 바로 뺌(생성 결과는 빈 줄 말고 같음, 슬롯 파일 주석은 SPEC.md 커널 슬롯 절로 계속 감)
+
+### Removed
+- 아무도 읽지 않던 검증 결과 필드(`CaseResult.vars`)와 그 `#[allow(dead_code)]`, 만들고 버리던 값 두 곳
+
 ## [0.12.23] - 2026-12-15
 
 ### Changed
@@ -544,7 +552,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.23...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.24...HEAD
+[0.12.24]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.23...v0.12.24
 [0.12.23]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.22...v0.12.23
 [0.12.22]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.21...v0.12.22
 [0.12.21]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.20...v0.12.21

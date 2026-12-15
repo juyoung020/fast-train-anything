@@ -276,31 +276,25 @@ pub fn l3_buffers(c: &Contract) -> Vec<(String, String, Option<String>)> {
 
 pub fn cuh(c: &Contract, placed: &[Placed], arena: u64) -> Res<String> {
     let mut s = String::new();
-    writeln!(s, "// {GENERATED}.").unwrap();
-    s += "// Dims, buffer sizes and layout index helpers, the RNG argument, and one argument struct plus\n\
-          // launcher prototype per contract kernel. Slot files include this; the Rust side\n\
-          // (gen/src/contract_gen.rs) mirrors every struct with the same field order and asserts its size.\n";
     s += "#pragma once\n#include <cuda_runtime.h>\n#include <cuda_fp16.h>\n#include <cuda_bf16.h>\n#include <stdint.h>\n";
-    s += "#if __has_include(\"common.cuh\")\n#include \"common.cuh\"  // fta-core (A1): FTA_HD, FTA_EXPORT, fta_cdiv, sentinels\n#endif\n";
+    s += "#if __has_include(\"common.cuh\")\n#include \"common.cuh\"\n#endif\n";
     s += "#ifndef FTA_EXPORT\n#define FTA_EXPORT extern \"C\"\n#endif\n#ifndef FTA_HD\n#define FTA_HD __host__ __device__ __forceinline__\n#endif\n";
     s += "#ifndef FTA_LAUNCH_RETURN\n#define FTA_LAUNCH_RETURN() return (int)cudaGetLastError()\n#endif\n";
     s += "static FTA_HD long long fta_gen_cdiv(long long a, long long b) { return (a + b - 1) / b; }\n";
     s += "#include <stdlib.h>\nstatic inline int fta_gen_block(int b, bool fixed) { static int alt = -1; if (alt < 0) { const char* e = getenv(\"FTA_BLOCK_ALT\"); alt = (e && e[0] == '1') ? 1 : 0; } return (alt && !fixed && b >= 64) ? b / 2 : b; }\n";
     s += "#ifndef FTA_HAVE_STEP_CTL\n#define FTA_HAVE_STEP_CTL\n#if !__has_include(\"common.cuh\")\nstruct FtaStepCtl { unsigned long long step; unsigned int nonfinite; unsigned int skipped; };\n#endif\n#endif\n\n";
-    s += "// ---- dims\n";
     for (k, d) in &c.dims {
-        writeln!(s, "constexpr long long FTA_{} = {};  // {}", upper(k), dimv(c, d)?, dim_str(d)).unwrap();
+        writeln!(s, "constexpr long long FTA_{} = {};", upper(k), dimv(c, d)?).unwrap();
     }
-    s += "\n// ---- flags (bit i = contract flags[i]; a slot reads `flags & FTA_FLAG_X` to pick its fast path)\n";
+    s += "\n";
     for (i, f) in c.flags.iter().enumerate() {
-        writeln!(s, "constexpr unsigned long long FTA_FLAG_{} = 1ull << {i};  // {} ({})", upper(&f.name), f.technique_ids.join(", "), f.module).unwrap();
+        writeln!(s, "constexpr unsigned long long FTA_FLAG_{} = 1ull << {i};", upper(&f.name)).unwrap();
     }
-    s += "\n// ---- buffers: logical shape, element count, physical index of a logical coordinate\n";
+    s += "\n";
     writeln!(s, "constexpr unsigned long long FTA_ARENA_BYTES = {arena}ull;").unwrap();
     for p in placed {
         let n = upper(&p.b.name);
-        let shp: Vec<String> = p.b.shape.iter().map(dim_str).collect();
-        writeln!(s, "// {} [{}] {} {} owner={} {}", p.b.name, shp.join(", "), p.b.dtype.name(), layout_name(p.b.layout), p.b.owner_module, p.b.doc.clone().unwrap_or_default()).unwrap();
+        s += "\n";
         writeln!(s, "constexpr long long FTA_{n}_NUMEL = {};", p.shape.iter().product::<u64>()).unwrap();
         for (i, d) in p.shape.iter().enumerate() {
             writeln!(s, "constexpr long long FTA_{n}_D{i} = {d};").unwrap();
@@ -312,22 +306,15 @@ pub fn cuh(c: &Contract, placed: &[Placed], arena: u64) -> Res<String> {
         };
         writeln!(s, "static FTA_HD long long {}_at({}) {{ return {expr}; }}", ident(&p.b.name), args.join(", ")).unwrap();
     }
-    s += "\n// ---- RNG argument, one per rng site of a kernel (contract kernels[].rng order).\n\
-          // `injected != nullptr` (verification, L1): use the recorded draws injected[0..injected_n) of\n\
-          // call `call` in the reference's order. Otherwise draw from Philox keyed (seed, site, call).\n";
+    s += "\n";
     s += "struct FtaRng {\n    unsigned long long seed;\n    unsigned long long call;\n    const double* injected;\n    unsigned long long injected_n;\n    unsigned int site;\n    unsigned int pad_;\n};\nstatic_assert(sizeof(FtaRng) == 40, \"FtaRng layout\");\n\n";
-    s += "// Call number of a draw. Verification (`injected`): the recorded call the harness chose.\n\
-          // Training: device step counter (`ctl->step`, advanced by the runner's last graph node) times the\n\
-          // kernel's calls per step, plus the repeat index for kernels inside a repeat - so each replay of\n\
-          // the captured graph draws fresh numbers in the reference's call order. Never use a host value.\n";
     s += "static __device__ __forceinline__ unsigned long long fta_rng_call(const FtaRng& r, const FtaStepCtl* ctl, long long idx,\n    unsigned long long calls_per_step, bool in_repeat) {\n    if (r.injected) return r.call;\n    return (ctl ? ctl->step : 0ull) * calls_per_step + (in_repeat ? (unsigned long long)idx : 0ull);\n}\n\n";
     s += "static __device__ __forceinline__ FtaRng fta_rng_at(const FtaRng& r, long long loop, long long it) {\n    FtaRng o = r;\n    if (r.injected) {\n        const double n = r.injected[2 * it + 1];\n        o.injected = n < 0.0 ? nullptr : r.injected + 2 * loop + (unsigned long long)r.injected[2 * it];\n        o.injected_n = n < 0.0 ? 0ull : (unsigned long long)n;\n        o.call = r.call + (unsigned long long)it;\n    }\n    return o;\n}\n\n";
-    s += "// ---- one argument struct and launcher per kernel (fields: buffers in contract order, then idx, flags, rng)\n";
     for k in &c.kernels {
         let (st, sz) = args_struct_c(c, k)?;
         s += &st;
         writeln!(s, "static_assert(sizeof({}Args) == {sz}, \"{}Args layout (mirrored in contract_gen.rs)\");", camel(&k.name), camel(&k.name)).unwrap();
-        writeln!(s, "constexpr long long FTA_{}_OVER = {};  // launch over [{}]", upper(&k.name), over(c, k)?, k.launch.over.iter().map(dim_str).collect::<Vec<_>>().join(", ")).unwrap();
+        writeln!(s, "constexpr long long FTA_{}_OVER = {};", upper(&k.name), over(c, k)?).unwrap();
         let (cps, inrep) = calls_per_step(c, &k.name)?;
         writeln!(s, "constexpr unsigned long long FTA_{}_CALLS_PER_STEP = {cps}ull;\nconstexpr bool FTA_{}_RNG_IN_REPEAT = {inrep};\nconstexpr long long FTA_{}_LOOP = {};", upper(&k.name), upper(&k.name), upper(&k.name), loop_n(c, k)?).unwrap();
         if !k.rng_once.is_empty() {
@@ -356,18 +343,14 @@ fn args_struct_c(c: &Contract, k: &Kernel) -> Res<(String, usize)> {
 
 pub fn rs(c: &Contract, placed: &[Placed], arena: u64, env_dim: &str) -> Res<String> {
     let mut s = String::new();
-    writeln!(s, "//! {GENERATED}.").unwrap();
-    s += "//! The contract as typed Rust: dims, the arena layout (one allocation, every buffer at an aligned\n\
-          //! offset), typed buffer views, per-kernel argument structs (same layout as contract_gen.cuh),\n\
-          //! flags (`FTA_OFF`), kernels, streams, events and the step order the runner captures.\n";
-    s += "#![allow(dead_code, clippy::all)]\n\n/// True when this build has CUDA (fta-core linked the runtime).\npub const CUDA: bool = cfg!(fta_cuda);\n\n";
+    s += "#![allow(dead_code, clippy::all)]\n\npub const CUDA: bool = cfg!(fta_cuda);\n\n";
     s += "pub mod dims {\n";
     for (k, d) in &c.dims {
-        writeln!(s, "    /// {}\n    pub const {}: usize = {};", dim_str(d), upper(k), dimv(c, d)?).unwrap();
+        writeln!(s, "    pub const {}: usize = {};", upper(k), dimv(c, d)?).unwrap();
     }
     s += "}\n\n";
     let n_env = c.dims.get(env_dim).map(|d| dimv(c, d)).transpose()?.unwrap_or(1);
-    writeln!(s, "/// Env-batch size used by the L1 batch-independence check (`{env_dim}`).\npub const N_ENV_FOR_L1: usize = {n_env};\n").unwrap();
+    writeln!(s, "pub const N_ENV_FOR_L1: usize = {n_env};\n").unwrap();
     s += r#"#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DType { F64, F32, F16, Bf16, I64, I32, I16, I8, U64, U32, U16, U8, Bool }
 impl DType {
@@ -399,7 +382,7 @@ pub struct BufInfo {
 
 pub const ALIGN: usize = 256;
 "#;
-    writeln!(s, "/// Bytes of the one arena allocation that holds every buffer.\npub const ARENA_BYTES: usize = {arena};\n").unwrap();
+    writeln!(s, "pub const ARENA_BYTES: usize = {arena};\n").unwrap();
     s += "pub const BUFFERS: &[BufInfo] = &[\n";
     for p in placed {
         writeln!(
@@ -418,8 +401,7 @@ pub const ALIGN: usize = 256;
         .unwrap();
     }
     s += "];\n\npub fn buffer_info(name: &str) -> Option<&'static BufInfo> {\n    BUFFERS.iter().find(|b| b.name == name)\n}\n\n";
-    s += r#"/// Typed device pointer into the arena (`len` elements).
-#[derive(Debug)]
+    s += r#"#[derive(Debug)]
 pub struct Buf<T> {
     pub ptr: *mut T,
     pub len: usize,
@@ -430,17 +412,16 @@ impl<T> Clone for Buf<T> {
 impl<T> Copy for Buf<T> {}
 
 "#;
-    s += "/// Every contract buffer as a typed view into one arena allocation.\n#[derive(Clone, Copy, Debug)]\npub struct Buffers {\n";
+    s += "#[derive(Clone, Copy, Debug)]\npub struct Buffers {\n";
     for p in placed {
-        writeln!(s, "    /// {:?} {} {} owner={}\n    pub {}: Buf<{}>,", p.shape, p.b.dtype.name(), layout_name(p.b.layout), p.b.owner_module, ident(&p.b.name), rust_ty(p.b.dtype)).unwrap();
+        writeln!(s, "    pub {}: Buf<{}>,", ident(&p.b.name), rust_ty(p.b.dtype)).unwrap();
     }
-    s += "}\n\nimpl Buffers {\n    /// Views over an arena of at least [`ARENA_BYTES`] bytes at `base` (aligned to [`ALIGN`]).\n    ///\n    /// # Safety\n    /// `base` must point to such an allocation that outlives the views.\n    pub unsafe fn from_base(base: *mut u8) -> Buffers {\n        Buffers {\n";
+    s += "}\n\nimpl Buffers {\n    pub unsafe fn from_base(base: *mut u8) -> Buffers {\n        Buffers {\n";
     for p in placed {
         writeln!(s, "            {}: Buf {{ ptr: base.add({}) as *mut {}, len: {} }},", ident(&p.b.name), p.offset, rust_ty(p.b.dtype), p.shape.iter().product::<u64>()).unwrap();
     }
     s += "        }\n    }\n}\n\n";
-    s += r#"/// RNG argument (layout = `FtaRng` in contract_gen.cuh). `injected` non-null = use recorded draws.
-#[repr(C)]
+    s += r#"#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Rng {
     pub seed: u64,
@@ -455,20 +436,20 @@ const _: () = assert!(std::mem::size_of::<Rng>() == 40);
 "#;
     for k in &c.kernels {
         let name = camel(&k.name);
-        writeln!(s, "/// Arguments of `{}` (layout = `{name}Args` in contract_gen.cuh).\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct {name}Args {{", k.name).unwrap();
+        writeln!(s, "#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct {name}Args {{").unwrap();
         for (b, role) in params(k) {
             let buf = c.buffer(&b).unwrap();
             let m = if role == "in" { "*const" } else { "*mut" };
             writeln!(s, "    pub {}_{role}: {m} {},", ident(&b), rust_ty(buf.dtype)).unwrap();
         }
-        s += "    pub idx: i64,\n    pub flags: u64,\n    /// device `FtaStepCtl` (runner step counter); RNG call numbers derive from it\n    pub ctl: *const u8,\n";
+        s += "    pub idx: i64,\n    pub flags: u64,\n    pub ctl: *const u8,\n";
         for r in &k.rng {
             writeln!(s, "    pub rng_{}: Rng,", ident(r)).unwrap();
         }
         s += "}\n";
         let size = args_size(k);
         writeln!(s, "const _: () = assert!(std::mem::size_of::<{name}Args>() == {size});").unwrap();
-        writeln!(s, "impl {name}Args {{\n    /// `rng` in contract order ({}).\n    pub fn new(b: &Buffers, idx: i64, rng: &[Rng], flags: u64, ctl: *const u8) -> {name}Args {{", k.rng.len()).unwrap();
+        writeln!(s, "impl {name}Args {{\n    pub fn new(b: &Buffers, idx: i64, rng: &[Rng], flags: u64, ctl: *const u8) -> {name}Args {{").unwrap();
         writeln!(s, "        assert_eq!(rng.len(), {}, \"{}: rng sites\");", k.rng.len(), k.name).unwrap();
         writeln!(s, "        {name}Args {{").unwrap();
         for (b, role) in params(k) {
@@ -481,11 +462,11 @@ const _: () = assert!(std::mem::size_of::<Rng>() == 40);
         }
         s += "        }\n    }\n}\n\n";
     }
-    s += "/// Contract flags; `FTA_OFF=a,b` turns them off at run time.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Flag {\n";
+    s += "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Flag {\n";
     for f in &c.flags {
-        writeln!(s, "    /// {} — {}\n    {},", f.technique_ids.join(", "), f.doc.clone().unwrap_or_default(), camel(&f.name)).unwrap();
+        writeln!(s, "    {},", camel(&f.name)).unwrap();
     }
-    s += "}\n\n/// (name, flag, module, class)\npub const FLAGS: &[(&str, Flag, &str, &str)] = &[\n";
+    s += "}\n\npub const FLAGS: &[(&str, Flag, &str, &str)] = &[\n";
     for f in &c.flags {
         writeln!(s, "    (\"{}\", Flag::{}, \"{}\", \"{}\"),", f.name, camel(&f.name), f.module, format!("{:?}", f.class).to_lowercase()).unwrap();
     }
@@ -531,7 +512,7 @@ pub struct KernelInfo {
             streams.push(k.stream.clone());
         }
     }
-    writeln!(s, "/// Streams; index 0 is `main` (the captured step's origin stream).\npub const STREAMS: &[&str] = &{streams:?};\n").unwrap();
+    writeln!(s, "pub const STREAMS: &[&str] = &{streams:?};\n").unwrap();
     s += "pub const KERNELS: &[KernelInfo] = &[\n";
     for k in &c.kernels {
         let kind = match k.launch.kind {
@@ -555,18 +536,18 @@ pub struct KernelInfo {
         .unwrap();
     }
     s += "];\n\npub fn kernel_info(name: &str) -> Option<&'static KernelInfo> {\n    KERNELS.iter().find(|k| k.name == name)\n}\n\n";
-    s += "/// Cross-stream events: (after kernel, before kernel) as indices into [`KERNELS`].\npub const EVENTS: &[(usize, usize)] = &[\n";
+    s += "pub const EVENTS: &[(usize, usize)] = &[\n";
     let ki = |n: &str| c.kernels.iter().position(|k| k.name == n).unwrap_or(usize::MAX);
     for e in &c.events {
-        writeln!(s, "    ({}, {}), // {} -> {}", ki(&e.after), ki(&e.before), e.after, e.before).unwrap();
+        writeln!(s, "    ({}, {}),", ki(&e.after), ki(&e.before)).unwrap();
     }
-    s += "];\n\n/// One entry of the training step.\n#[derive(Debug)]\npub enum OrderStep {\n    /// index into [`KERNELS`]\n    Kernel(usize),\n    /// run `body` `count` times; the repeat index is the kernels' `idx`\n    Repeat { name: &'static str, count: usize, body: &'static [OrderStep] },\n}\n\n";
+    s += "];\n\n#[derive(Debug)]\npub enum OrderStep {\n    Kernel(usize),\n    Repeat { name: &'static str, count: usize, body: &'static [OrderStep] },\n}\n\n";
     fn order_rs(c: &Contract, steps: &[Step], ind: usize, ki: &dyn Fn(&str) -> usize) -> Res<String> {
         let mut s = String::new();
         let pad = " ".repeat(ind);
         for x in steps {
             match x {
-                Step::Kernel(k) => writeln!(s, "{pad}OrderStep::Kernel({}), // {k}", ki(k)).unwrap(),
+                Step::Kernel(k) => writeln!(s, "{pad}OrderStep::Kernel({}),", ki(k)).unwrap(),
                 Step::Repeat(r) => {
                     writeln!(s, "{pad}OrderStep::Repeat {{ name: \"{}\", count: {}, body: &[", r.name.clone().unwrap_or_default(), dimv(c, &r.repeat)?).unwrap();
                     s += &order_rs(c, &r.body, ind + 4, ki)?;
@@ -576,22 +557,22 @@ pub struct KernelInfo {
         }
         Ok(s)
     }
-    s += "/// L2 boundary outputs: (kernel, [(truth name without @call, buffer key; `[idx]` = current row)]).\npub const L2_OUTPUTS: &[(&str, &[(&str, &str)])] = &[\n";
+    s += "pub const L2_OUTPUTS: &[(&str, &[(&str, &str)])] = &[\n";
     for (k, v) in l2_outputs(c) {
         writeln!(s, "    (\"{k}\", &{v:?}),").unwrap();
     }
-    s += "];\n\n/// L3 statistics: (spec name, buffer, count buffer).\npub const L3_BUFFERS: &[(&str, &str, Option<&str>)] = &[\n";
+    s += "];\n\npub const L3_BUFFERS: &[(&str, &str, Option<&str>)] = &[\n";
     for (n, b, cnt) in l3_buffers(c) {
         writeln!(s, "    (\"{n}\", \"{b}\", {cnt:?}),").unwrap();
     }
-    s += "];\n\n/// Setup: kernels launched once, eagerly, before the first step (indices into [`KERNELS`]).\npub const SETUP: &[usize] = &[";
+    s += "];\n\npub const SETUP: &[usize] = &[";
     s += &c.setup.iter().map(|n| format!("{} /* {n} */", ki(n))).collect::<Vec<_>>().join(", ");
-    s += "];\n\n/// Starting values of persistent buffers without a setup kernel: (buffer, value of every element).\npub const INITS: &[(&str, f64)] = &[\n";
+    s += "];\n\npub const INITS: &[(&str, f64)] = &[\n";
     for b in c.buffers.iter().filter(|b| b.init.is_some()) {
         writeln!(s, "    (\"{}\", {:?}),", b.name, b.init.unwrap()).unwrap();
     }
     s += "];\n\n";
-    s += "/// One training step (`fta_step`), captured as one CUDA graph by the runner.\npub const ORDER: &[OrderStep] = &[\n";
+    s += "pub const ORDER: &[OrderStep] = &[\n";
     s += &order_rs(c, &c.order, 4, &ki)?;
     s += "];\n";
     Ok(s)
@@ -603,8 +584,8 @@ fn up(dir: &str) -> String {
 }
 
 pub fn module_lib(c: &Contract, module: &str) -> String {
-    let mut s = format!("//! {GENERATED}.\n//! Launch wrappers of module `{module}`: one safe function per slot, arguments built from the\n//! typed arena views. Bodies live in kernels/<kernel>.cu (the slots).\n");
-    s += "use fta_gen::{Buffers, Rng};\nuse std::ffi::c_void;\n\n/// CUDA stream handle (`cudaStream_t`); null = legacy default stream.\npub type Stream = *mut c_void;\n\n";
+    let mut s = String::new();
+    s += "use fta_gen::{Buffers, Rng};\nuse std::ffi::c_void;\n\npub type Stream = *mut c_void;\n\n";
     let ks: Vec<&Kernel> = c.kernels.iter().filter(|k| k.module == module).collect();
     s += "#[cfg(fta_cuda)]\nextern \"C\" {\n";
     for k in &ks {
@@ -614,7 +595,7 @@ pub fn module_lib(c: &Contract, module: &str) -> String {
         writeln!(s, "    fn fta_region_{}(flush: i32);", ident(&k.name)).unwrap();
     }
     s += "}\n\n";
-    s += "/// Phase timing of this module's kernels with `phases`: `false` before the first launch, `true` after the last (no-op without `FTA_REGIONS`).\npub fn region(flush: bool) {\n";
+    s += "pub fn region(flush: bool) {\n";
     let rk: Vec<String> = ks.iter().filter(|k| !k.phases.is_empty()).map(|k| format!("fta_region_{}(flush as i32);", ident(&k.name))).collect();
     if rk.is_empty() {
         s += "    let _ = flush;\n";
@@ -626,15 +607,14 @@ pub fn module_lib(c: &Contract, module: &str) -> String {
         let n = ident(&k.name);
         writeln!(
             s,
-            "/// Slot `{}` ({}): kernels/{}.cu. `idx` = repeat index, `rng` = one per site {:?}.\npub fn {n}(b: &Buffers, idx: i64, rng: &[Rng], flags: u64, ctl: *const u8, stream: Stream) -> Result<(), String> {{",
-            k.name, k.slot, k.name, k.rng
+            "pub fn {n}(b: &Buffers, idx: i64, rng: &[Rng], flags: u64, ctl: *const u8, stream: Stream) -> Result<(), String> {{"
         )
         .unwrap();
         writeln!(s, "    let a = fta_gen::{}Args::new(b, idx, rng, flags, ctl);", camel(&k.name)).unwrap();
         writeln!(s, "    #[cfg(fta_cuda)]\n    {{\n        let e = unsafe {{ fta_launch_{n}(&a, stream) }};\n        return if e == 0 {{ Ok(()) }} else {{ Err(fta_gen::cuda::err_str(e)) }};\n    }}").unwrap();
         s += "    #[allow(unreachable_code)]\n    {\n        let _ = (a, stream);\n        Err(\"built without CUDA\".into())\n    }\n}\n\n";
     }
-    s += "/// (kernel name, launch wrapper) for the runner.\npub const SLOTS: &[(&str, fn(&Buffers, i64, &[Rng], u64, *const u8, Stream) -> Result<(), String>)] = &[\n";
+    s += "pub const SLOTS: &[(&str, fn(&Buffers, i64, &[Rng], u64, *const u8, Stream) -> Result<(), String>)] = &[\n";
     for k in &ks {
         writeln!(s, "    (\"{}\", {}),", k.name, ident(&k.name)).unwrap();
     }
@@ -810,7 +790,7 @@ pub const REGION_HEADER: &str = include_str!("../../tools/fta-instr/include/fta_
 pub fn l1_test(c: &Contract, k: &Kernel) -> String {
     let dir = &c.modules[&k.module].dir;
     let crate_of = |m: &str| format!("fta_{}", ident(m));
-    let mut s = format!("//! {GENERATED}.\n//! L1 of slot `{}.{}`: `cargo test -p fta-{} --test {}`.\n", k.module, k.name, ident(&k.module), k.name);
+    let mut s = String::new();
     let cases: Vec<_> = c.l1_cases.iter().filter(|cs| cs.module == k.module && cs.run.contains(&k.name)).collect();
     if cases.is_empty() {
         writeln!(s, "#[test]\nfn {}_launches() {{\n    fta_gen::l1::smoke(\"{}\", &|b, i, r, f, c| {}::{}(b, i, r, f, c, std::ptr::null_mut()));\n}}", ident(&k.name), k.name, crate_of(&k.module), ident(&k.name)).unwrap();
@@ -914,7 +894,7 @@ pub fn app_cargo(c: &Contract) -> String {
 }
 
 pub fn app_slots(c: &Contract) -> String {
-    let mut s = format!("//! {GENERATED}.\n//! Launch table in `fta_gen::KERNELS` order (index = kernel id used by `ORDER`/`EVENTS`).\nuse fta_gen::{{Buffers, Rng}};\n\npub type LaunchFn = fn(&Buffers, i64, &[Rng], u64, *const u8, *mut std::ffi::c_void) -> Result<(), String>;\n\npub const LAUNCH: &[LaunchFn] = &[\n");
+    let mut s = format!("use fta_gen::{{Buffers, Rng}};\n\npub type LaunchFn = fn(&Buffers, i64, &[Rng], u64, *const u8, *mut std::ffi::c_void) -> Result<(), String>;\n\npub const LAUNCH: &[LaunchFn] = &[\n");
     for k in &c.kernels {
         writeln!(s, "    fta_{}::{},", ident(&k.module), ident(&k.name)).unwrap();
     }

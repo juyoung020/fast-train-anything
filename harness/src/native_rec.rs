@@ -773,8 +773,7 @@ pub fn replace_seed(args: &[String], s: u64) -> Option<Vec<String>> {
             out[i + 1] = s.to_string();
             return Some(out);
         }
-        if let Some(rest) = out[i].strip_prefix("--seed=") {
-            let _ = rest;
+        if out[i].starts_with("--seed=") {
             out[i] = format!("--seed={s}");
             return Some(out);
         }
