@@ -30,9 +30,9 @@ pub fn report(env: &Env, a: &EvalArgs) -> Res<Outcome> {
         write_json(&out, &ledger)?;
     }
     let mut text = format!("tool usage: {} calls from {} file(s)\n", rows.len(), files.len());
-    text.push_str(&format!("  {:<24} {:>6} {:>10} {:>10} {:>9}\n", "tool", "calls", "ms", "out_bytes", "decision"));
+    text.push_str(&format!("  {:<24} {:>6} {:>10} {:>10}\n", "tool", "calls", "ms", "out_bytes"));
     for t in ledger["tools"].as_array().into_iter().flatten() {
-        text.push_str(&format!("  {:<24} {:>6} {:>10} {:>10} {:>9}\n", t["tool"].as_str().unwrap_or(""), t["calls"], t["ms"], t["out_bytes"], t["decision_changed"]));
+        text.push_str(&format!("  {:<24} {:>6} {:>10} {:>10}\n", t["tool"].as_str().unwrap_or(""), t["calls"], t["ms"], t["out_bytes"]));
     }
     let unused: Vec<&str> = ledger["unused"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
     if !unused.is_empty() {

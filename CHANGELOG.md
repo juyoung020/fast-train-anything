@@ -6,6 +6,34 @@
 
 ## [Unreleased]
 
+## [0.12.22] - 2026-12-15
+
+### Changed
+- kbench 대표값은 케이스마다 중앙값을 낸 뒤 그 평균(`case_median_us`도 기록); GPU가 비었을 때 같은 빌드 세 번이 0.05 µs 안에서 일치
+- 수리 항목의 기법은 id 대신 요점(이름·쓰임·주의점·출처 코드 링크, 항목당 3개)으로 들어감: 수리 에이전트가 id만 받고 찾아보지 않던 것(4세션 explain 0회)
+- 훅이 같은 실패로 멈춤을 여러 번 막은 뒤 남기는 `.tfa/stuck/<module>.json`을 다음 수리 항목 맨 앞에 넣고 지움(이전엔 아무도 안 읽음)
+- `domains/kernels.md`를 수리 지시에 넣음(이전엔 어느 프롬프트에도 안 들어감); 없는 용어(`small_float_drift`)와 옛 절 이름을 고침
+- 수리 지시에 `numerics.md`(검증 허용치는 기록된 퍼짐에서 나오고 손으로 정하지 않음)를 넣음
+- 수리 프롬프트에 같은 커널 수치(ptxas·구간 시간·스필)가 세 번 들어가던 것을 수리 항목 한 곳으로 줄임(측정 문맥은 스텝 수치 `measured_context`와 커널 수치 `kernel_context`로 나눔)
+- 끝 측정의 다시 재기(GPU 바쁨·빌드 세 번 어긋남)를 `measure_steady` 한 곳에서 판단
+- 에이전트는 MCP 서버 없이 프롬프트의 `tfa` 명령으로 일함(4세션 MCP 호출 0회); `tfa mcp`는 플러그인 사용자용으로 남김
+- `workflow.md`의 MCP 칸이 없는 도구 8개를 가리키던 것을 "CLI only"로 고치고, 수리·작업자 지시에서 계약 변경 요청 안내를 뺌(계약은 첫 계획 뒤 고정)
+
+### Removed
+- 보정(calibration) 기능 전체(`calib.rs`, 예측 보정 줄, 보고서 칸): 어느 결정도 읽지 않음
+- 판정 규칙 (c)·`ReturnToPlanner`·`next` 제안: 고원 규칙이 먼저 끝내서 닿지 않음
+- 작업자·수리 MCP의 `tfa_contract_request`(사람용 CLI로만 남김), 쓰이지 않던 `agents/judge.md`, `domains/llm.md`
+- 안 불리는 코드: `glossary_slice`·`run_learn`과 그 사전 점검 2개, `run_batch`·`unit_dir`·`write_jsonl`·`root_from`, 계획 함수의 안 쓰는 인자와 분기
+- 아무도 안 읽는 기록: `expected_gain_us`, 판정 후보의 `id`·`parent`, `judge.json`의 `peak_live_bytes`·`idle_gaps` 사본, 도구 사용 기록의 늘 비던 `cand_id`·`unique_kill`·`decision_changed`, 안 읽는 환경 변수 `TFA_JOB`·`FTA_SPEC_STEP`
+
+### Fixed
+- 다른 프로그램이 GPU를 쓰는 중에 재서 끝 측정·kbench가 흔들리던 것(989 µs 튐, kbench 165~168 µs 계단): GPU 잠금 뒤 사용률이 10 % 이하로 3번 연속 나올 때까지 기다리고(최대 `FTA_GPU_IDLE_WAIT_S`, 기본 600 s), 끝까지 바쁘면 그 회차를 한 번 다시 재고 회차 기록에 남김
+- 끝 측정의 평범한 빌드 세 번이 10 % 넘게 어긋나면 그 회차를 한 번 다시 잼(GPU 바쁨과 같은 처리)
+- 오래된 GPU 잠금 회수 사전 점검이 GPU 빔 대기에 걸려 다른 프로그램이 GPU를 쓸 때 실패하던 것: 잠금 회수만 시험
+- fta-prof 구간 표가 커널 기록 밖 구간 이벤트까지 이웃 실행에 몰아 담아 합이 476 %까지 나오던 것: 그 커널 기록 안의 이벤트만 세고 겹친 워프 시간은 한 번만 셈(r8 합 91 %)
+- 끝 L4(학습 동등성)가 백그라운드로 돌아 보고서보다 늦게 끝나던 것: 보고서 전에 끝까지 돌림
+- 수리 지시가 없는 `.tfa/bisect.json`을 가리키던 것: 파일이 있을 때만 적음
+
 ## [0.12.21] - 2026-12-15
 
 ### Fixed
@@ -504,7 +532,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.21...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.22...HEAD
+[0.12.22]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.21...v0.12.22
 [0.12.21]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.20...v0.12.21
 [0.12.20]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.19...v0.12.20
 [0.12.19]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.18...v0.12.19

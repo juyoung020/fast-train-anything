@@ -177,6 +177,22 @@ pub fn setup(remove: bool, dry_run: bool) -> Res<Outcome> {
     Ok(Outcome::info(json!({"actions": actions, "dry_run": dry_run, "remove": remove}), text))
 }
 
+pub fn technique_briefs(root: &Path, ids: &std::collections::BTreeSet<String>) -> std::collections::BTreeMap<String, String> {
+    if ids.is_empty() {
+        return Default::default();
+    }
+    let recs: Vec<crate::model::RepoRec> = crate::model::load_records(root).into_iter().filter_map(|l| l.rec.ok()).collect();
+    let aggs = crate::aggregate::aggregate(&recs);
+    ids.iter().filter_map(|id| {
+        let a = aggs.get(id)?;
+        let u = a.uses.first();
+        let used = u.and_then(|u| u.tech.training_use.clone()).map(|t| format!(" Use: {}.", clip(t.trim_end_matches('.'), 220))).unwrap_or_default();
+        let pit = u.and_then(|u| u.tech.pitfalls.first()).map(|p| format!(" Pitfall: {}.", clip(crate::model::vs(p).trim_end_matches('.'), 160))).unwrap_or_default();
+        let code = u.and_then(|u| u.tech.evidence.iter().find_map(|e| e.path.as_ref().map(|p| crate::model::blob_url(&u.rec.repo, &u.rec.commit, p)))).map(|c| format!(" Code: {c}")).unwrap_or_default();
+        Some((id.clone(), format!("{id}: {}.{used}{pit}{code}", a.name().trim_end_matches('.'))))
+    }).collect()
+}
+
 pub fn explain(root: &Path, id: &str) -> Res<Outcome> {
     let recs: Vec<crate::model::RepoRec> = crate::model::load_records(root).into_iter().filter_map(|l| l.rec.ok()).collect();
     let aggs = crate::aggregate::aggregate(&recs);

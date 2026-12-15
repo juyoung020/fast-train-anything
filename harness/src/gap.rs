@@ -38,7 +38,7 @@ pub fn menu(class: &str) -> Vec<&'static str> {
             "remove serial loops over independent items: map them to threads/warps",
             "cut block-wide __syncthreads chains: warp-level primitives, register tiles, fewer dependent stages",
             "keep operands on-chip (weights in smem once per launch, activations in registers)",
-            "call the fta-core fused MLP / reduce / AdamW parts instead of hand loops; a weak part changes through `tfa contract request`",
+            "call the fta-core fused MLP / reduce / AdamW parts instead of hand loops",
             "remove register spills (launch_bounds, smaller tiles)",
         ],
         "roofline" => vec![
@@ -236,7 +236,6 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
     let n_steps = ns.get(ns.len() / 2).copied().unwrap_or(1.0).max(1.0);
     let mut waves: BTreeMap<String, f64> = BTreeMap::new();
     let mut spill: BTreeMap<String, String> = BTreeMap::new();
-    let mut gain: BTreeMap<String, f64> = BTreeMap::new();
     let mut tflops: BTreeMap<String, f64> = BTreeMap::new();
     let mut phases: BTreeMap<String, Vec<J>> = BTreeMap::new();
     for r in summary["regions"].as_array().into_iter().flatten() {
@@ -254,10 +253,6 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
         let w = f["where"].as_str().or(f["where_"].as_str()).unwrap_or("");
         let Some(o) = owner(&names, w) else { continue };
         let ev = f["evidence"].as_str().unwrap_or("");
-        if let Some(x) = f["expected_gain"].as_f64() {
-            let e = gain.entry(o.clone()).or_insert(x);
-            *e = e.max(x);
-        }
         match f["id"].as_str() {
             Some("tail-effect") => {
                 if let Some(x) = ev.split(" waves").next().and_then(|s| s.trim().parse::<f64>().ok()) {
@@ -311,7 +306,7 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
             "launch_floor_us": launch_us, "waves": w, "spill": spill.get(&k), "dram_pct": sr["bw_pct"], "flop_pct": sr["flops_pct"], "tensor_pct": tensor,
             "target_us": bound.max(us * 0.5).min(us),
             "dram_bytes_per_step": dram_step, "bytes_needed": needed, "dram_ratio": dram_ratio, "sectors_per_request": sectors, "warp_exec_pct": warp, "branch_eff_pct": branch,
-            "achieved_tflops": tflops.get(&k), "expected_gain_us": gain.get(&k).map(|x| x * step_us), "phases": phases.get(&k).map(|v| time_map(v, us)),
+            "achieved_tflops": tflops.get(&k), "phases": phases.get(&k).map(|v| time_map(v, us)),
             "techniques": tech, "structure": structure.get(&k).map(|x| x.1.clone()),
         }));
     }
@@ -343,7 +338,7 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
         "step": {"classes": step_class, "eager_launches_per_step": eager, "graph_launches": g["launches"], "kernels_per_graph_launch": g["avg_kernels_per_launch"],
                  "host_sync_pct": host_sync, "gpu_idle_pct": idle_pct, "copy_only_pct": copy_only, "copy_overlapped_pct": bd["copy_overlapped_pct"],
                  "idle_gaps": summary["idle_gaps"], "critical_path": {"replay_error_pct": cp["replay_error_pct"], "unexplained_pct": unexplained_pct, "unexplained_where": unexplained_where},
-                 "peak_live_bytes": summary["memory"]["peak_live_bytes"], "clock_uncert_pct": uncert, "host_transfer_bytes_per_step": transfer, "techniques": if step_class.is_empty() { vec![] } else { step_menu() }},
+                 "clock_uncert_pct": uncert, "host_transfer_bytes_per_step": transfer, "techniques": if step_class.is_empty() { vec![] } else { step_menu() }},
         "kernels": rows,
         "rule": "gap = measured - design bound per kernel (us per training step); target_us = max(bound, measured/2) for the next round; keep a change only if the end measurement is faster and verify passes",
     })

@@ -18,7 +18,6 @@ pub struct Tool {
 pub const TOOLS: &[Tool] = &[
     Tool { name: "tfa_go", sub: &["go"], read_only: false, destructive: false, params: &[("entry", "string", "reference training command", false, false), ("cpu", "boolean", "CPU path", false, false), ("agents", "string", "claude | stub:<dir>", false, false), ("max_parallel", "integer", "", false, false), ("max_repairs", "integer", "", false, false), ("speed_repairs", "integer", "", false, false)] },
     Tool { name: "tfa_onto_search", sub: &["onto", "search"], read_only: true, destructive: false, params: &[("query", "string", "what you are looking for, any language, e.g. \"overlap H2D copies with compute\" or a technique id", true, true), ("k", "integer", "hits (default 5)", false, false), ("kind", "string", "technique | evidence | card (default all)", false, false), ("include_inactive", "boolean", "also show none/v2 placements", false, false)] },
-    Tool { name: "tfa_native_structure", sub: &["native", "structure"], read_only: true, destructive: false, params: &[("gap", "string", "gap file (default .tfa/gap.json)", false, false), ("prof", "string", "recompute from this profile directory, e.g. .tfa/final/prof", false, false)] },
     Tool { name: "tfa_explain", sub: &["explain"], read_only: true, destructive: false, params: &[("technique", "string", "technique id", true, true)] },
     Tool { name: "tfa_job_status", sub: &["job", "status"], read_only: true, destructive: false, params: &[("name", "string", "job name (omit to list)", false, true)] },
     Tool { name: "tfa_sol", sub: &["sol"], read_only: false, destructive: false, params: &[("spec", "string", "spec.yaml (default .tfa/baseline/spec.yaml)", false, false), ("contract", "string", "contract.yaml", false, false), ("gpu", "string", "auto or a GPU name", false, false)] },
@@ -28,7 +27,6 @@ pub const TOOLS: &[Tool] = &[
     Tool { name: "tfa_kbench", sub: &["kbench"], read_only: false, destructive: false, params: &[("kernel", "string", "contract kernel name", true, true), ("cases", "integer", "L1 cases (default 4)", false, false), ("iters", "integer", "timed iterations (default 20)", false, false), ("run", "string", "native binary", false, false)] },
     Tool { name: "tfa_spec_check", sub: &["spec", "check"], read_only: true, destructive: false, params: &[("only", "string", "run only steps whose path contains this", false, false)] },
     Tool { name: "tfa_native_resources", sub: &["native", "resources"], read_only: true, destructive: false, params: &[("dir", "string", "native tree to compile, e.g. your worktree (default: the project's native/; with dir nothing is written)", false, false), ("sm", "integer", "compute capability", false, false)] },
-    Tool { name: "tfa_contract_request", sub: &["contract", "request"], read_only: false, destructive: false, params: &[("what", "string", "the contract change needed", true, true), ("why", "string", "", false, false), ("module", "string", "", false, false), ("kernel", "string", "", false, false)] },
     Tool { name: "tfa_glossary_check", sub: &["glossary", "check"], read_only: true, destructive: false, params: &[("contract", "string", "contract path (default native/contract.yaml)", false, true)] },
 ];
 
@@ -172,7 +170,7 @@ fn call_tool(name: &str, args: &J, role: &str) -> J {
     let t0 = std::time::Instant::now();
     let r = call_inner(name, args, &project);
     let out_bytes = r["content"][0]["text"].as_str().map(str::len).unwrap_or(0);
-    crate::registry::log_usage(&project, &crate::registry::Usage { role, tool: name, ms: t0.elapsed().as_millis(), out_bytes, trigger: args["trigger"].as_str(), cand_id: args["cand_id"].as_str().map(String::from) });
+    crate::registry::log_usage(&project, &crate::registry::Usage { role, tool: name, ms: t0.elapsed().as_millis(), out_bytes, trigger: args["trigger"].as_str() });
     r
 }
 
@@ -231,7 +229,6 @@ pub const RESOURCES: &[(&str, &str)] = &[
     ("numerics.md", include_str!("../../skills/training-fast-anything/numerics.md")),
     ("workflow.md", include_str!("../../skills/training-fast-anything/workflow.md")),
     ("domains/rl-env.md", include_str!("../../skills/training-fast-anything/domains/rl-env.md")),
-    ("domains/llm.md", include_str!("../../skills/training-fast-anything/domains/llm.md")),
     ("domains/sim.md", include_str!("../../skills/training-fast-anything/domains/sim.md")),
     ("domains/kernels.md", include_str!("../../skills/training-fast-anything/domains/kernels.md")),
 ];
@@ -302,9 +299,6 @@ mod tests {
     fn argv_mapping() {
         let st = TOOLS.iter().find(|t| t.name == "tfa_job_status").unwrap();
         assert_eq!(argv(st, &json!({})).unwrap(), vec!["--json", "job", "status"]);
-        let cr = TOOLS.iter().find(|t| t.name == "tfa_contract_request").unwrap();
-        assert_eq!(argv(cr, &json!({"what": "split obs", "module": "obs"})).unwrap(), vec!["--json", "contract", "request", "split obs", "--module", "obs"]);
-        assert!(argv(cr, &json!({})).is_err());
         let v = TOOLS.iter().find(|t| t.name == "tfa_verify").unwrap();
         assert_eq!(argv(v, &json!({"module": "sim", "fast": true, "trigger": "judge:repair", "background": true})).unwrap(), vec!["--json", "verify", "--module", "sim", "--fast"]);
         assert!(schema(v)["properties"]["background"].is_object());
@@ -349,11 +343,11 @@ mod tests {
             assert!(planner.iter().any(|x| x == n), "{n}");
         }
         let worker = names("worker");
-        for n in ["tfa_spec_ask", "tfa_contract_request", "tfa_result"] {
+        for n in ["tfa_spec_ask", "tfa_result"] {
             assert!(worker.iter().any(|x| x == n), "{n}");
         }
         let repair = names("repair");
-        for n in ["tfa_verify", "tfa_kbench", "tfa_native_resources", "tfa_contract_request", "tfa_onto_search"] {
+        for n in ["tfa_verify", "tfa_kbench", "tfa_native_resources", "tfa_onto_search"] {
             assert!(repair.iter().any(|x| x == n), "{n}");
         }
         assert!(handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}), "planner").is_none());

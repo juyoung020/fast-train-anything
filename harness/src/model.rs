@@ -109,22 +109,6 @@ pub struct Loaded {
     pub rec: Result<RepoRec, String>,
 }
 
-pub fn root_from(arg: &Option<PathBuf>) -> PathBuf {
-    if let Some(p) = arg {
-        return p.clone();
-    }
-    let mut d = std::env::current_dir().expect("cwd");
-    loop {
-        if d.join("ontology").join("vocab.yaml").exists() {
-            return d;
-        }
-        if !d.pop() {
-            eprintln!("ontology/vocab.yaml not found; pass --root");
-            std::process::exit(2);
-        }
-    }
-}
-
 pub fn load_vocab(root: &Path) -> Vocab {
     let p = root.join("ontology").join("vocab.yaml");
     let s = fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));

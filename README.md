@@ -54,7 +54,7 @@ tfa doctor --fix                   # 임베딩 모델(google/embeddinggemma-2) �
 
 | 부품 | 역할 | 상태 |
 |---|---|---|
-| 하네스 `tfa` (`harness/`) | go, doctor, bootstrap, baseline, sol, judge, calib, contract check·request, spec ask·check, glossary check, native new·lint·resources, card·card audit, verify, bisect, train-eq, report, job, onto search·index·update, explain, eval, selftest, 훅 | 명령별 테스트 통과 |
+| 하네스 `tfa` (`harness/`) | go, doctor, bootstrap, baseline, sol, judge, contract check·request, spec ask·check, glossary check, native new·lint·resources, card·card audit, verify, bisect, train-eq, report, job, onto search·index·update, explain, eval, selftest, 훅 | 명령별 테스트 통과 |
 | 기반 부품 `fta-core` (`native/`) | 아레나, 스트림, CUDA Graph, 타일·리덕션·스캔, 난수, 융합 MLP, AdamW/Muon, PPO 손실, GAE, 러너 템플릿 | GPU 테스트 36개 통과 |
 | 측정 도구 `fta-prof` (`tools/`) | CPU·GPU 병목을 몇 초 안에 측정: 타임라인, 깊은 카운터, PC 샘플과 소스 줄 합계, 루프라인, 정확성 검사, 오래 도는 학습에 붙기 | 대부분 완료 (`docs/FTA_PROF_CAPABILITIES.md`) |
 | 온톨로지 (`ontology/`) | 저장소 592개와 문서 17개에서 모은 기법 1,904개, 근거는 커밋 고정 | 완료 |

@@ -101,9 +101,9 @@ One name per thing: FTA documents, contract fields, tool output and briefs use t
 **Training-outcome test (L4)**: training outcome over a full run at the reference's sample count (`train_eq`).
 **Design lower bound**: the contract's kernels at the device's ceilings (`design_min_step_s`).
 **Ideal lower bound**: the step's work at the device's ceilings, independent of the contract (`min_step_s`).
-**predicted_us**: a kernel's design lower bound times this GPU's calibrated ratio (`predicted_us`).
+**predicted_us**: a kernel's design lower bound from `tfa sol`, raised in proportion when the kernels sum below the ideal step (`predicted_us`).
 **Blocking unknown**: a number the design depends on, measured before the contract is generated (`unknowns`).
-**Change request**: a request in SPEC.md by an agent that cannot follow the contract (`tfa contract request`).
+**Change request**: a contract change a person records in SPEC.md for the next first plan (`tfa contract request`).
 **End measurement**: the one measurement after the build, per kernel predicted vs measured (`gap.json`).
 **Planner**: the role that reads the reference and writes the living spec, steps and contract (`planner`).
 **Worker**: the role that fills one module's kernel slots once (`worker`).

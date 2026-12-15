@@ -68,7 +68,6 @@ fn command(step: &Path) -> Option<Command> {
             _ => return None,
         }
     };
-    c.env("FTA_SPEC_STEP", step);
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let joined = std::env::join_paths(std::iter::once(dir).chain(std::env::split_paths(&path))).unwrap_or(path);

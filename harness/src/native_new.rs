@@ -123,7 +123,7 @@ pub fn menus(root: &Path) -> Res<(Menus, Vec<String>)> {
 pub const RELEVANT_CAP: usize = 6;
 pub const DESIGN_CAP: usize = 12;
 
-pub fn design_menu(root: &Path, spec: Option<&crate::spec_types::Spec>, why: &str) -> Res<Vec<(String, String)>> {
+pub fn design_menu(root: &Path, spec: Option<&crate::spec_types::Spec>) -> Res<Vec<(String, String)>> {
     let s = crate::onto_search::Searcher::open(root, true)?;
     if !s.dense_ready() {
         return Err("dense search unavailable (run `tfa onto index`)".into());
@@ -131,10 +131,7 @@ pub fn design_menu(root: &Path, spec: Option<&crate::spec_types::Spec>, why: &st
     let algo = spec.map(|s| s.algo_guess.clone()).unwrap_or_default();
     let fns = spec.map(|s| s.step_fns.iter().map(|f| f.name.clone()).collect::<Vec<_>>().join(", ")).unwrap_or_default();
     let size = spec.map(|s| s.problem_size.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", ")).unwrap_or_default();
-    let mut qs = vec![format!("{algo} training on one GPU: step functions {fns}; problem size {size}")];
-    if !why.trim().is_empty() {
-        qs.push(crate::util::clip(why, 400));
-    }
+    let qs = vec![format!("{algo} training on one GPU: step functions {fns}; problem size {size}")];
     let mut best: BTreeMap<String, (f32, String)> = BTreeMap::new();
     for q in &qs {
         let Some(qv) = s.embed_query(q) else { continue };

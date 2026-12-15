@@ -39,7 +39,7 @@ fn mcp_stdio_roundtrip() {
     assert_eq!(rows[0]["role"], "repair");
     assert_eq!(rows[0]["tier"], "core");
     assert_eq!(rows[0]["trigger"], "judge:repair");
-    assert!(rows[0]["decision_changed"].is_null() && rows[0]["unique_kill"].is_null());
+    assert!(rows[0].get("decision_changed").is_none());
     let o = Command::new(EXE).args(["--json", "job", "status"]).current_dir(&dir).output().unwrap();
     assert!(o.status.code().is_some());
     let o = Command::new(EXE).args(["--json", "eval", "report", "--results", "none"]).current_dir(&dir).output().unwrap();

@@ -6,7 +6,7 @@ use serde_json::{json, Value as J};
 use std::path::{Path, PathBuf};
 
 #[derive(Args, Debug, Clone)]
-#[command(about = "`tfa kbench <kernel>` - one kernel of the native program on its recorded L1 cases: CUDA events, L2 flush between iterations, median us, achieved GB/s and GFLOP/s, ratio to its design bound in .tfa/sol.json")]
+#[command(about = "`tfa kbench <kernel>` - one kernel of the native program on its recorded L1 cases: CUDA events, L2 flush between iterations, median us of each case averaged over the cases, achieved GB/s and GFLOP/s, ratio to its design bound in .tfa/sol.json")]
 pub struct KbenchArgs {
     pub kernel: String,
     #[arg(long, default_value_t = 4)]
@@ -136,10 +136,19 @@ pub fn sol_kernel(sol: &J, kernel: &str) -> Option<J> {
 }
 
 pub fn summarize(us: &[f64], bound: Option<&J>) -> J {
-    let med = median(us);
+    summarize_cases(us, 1, bound)
+}
+
+pub fn summarize_cases(us: &[f64], cases: usize, bound: Option<&J>) -> J {
+    let n = if cases > 1 && us.len() % cases == 0 { cases } else { 1 };
+    let per_case: Vec<f64> = us.chunks(us.len().div_ceil(n).max(1)).map(median).collect();
+    let med = if n > 1 { per_case.iter().sum::<f64>() / n as f64 } else { median(us) };
     let min = us.iter().cloned().fold(f64::INFINITY, f64::min);
     let max = us.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let mut o = json!({"samples": us.len(), "median_us": med, "min_us": min, "max_us": max});
+    if n > 1 {
+        o["case_median_us"] = json!(per_case);
+    }
     if let Some(b) = bound {
         let l = b["launches_per_step"].as_f64().filter(|l| *l > 0.0).unwrap_or(1.0);
         let bytes = b["bytes"].as_f64().unwrap_or(0.0) / l;
@@ -191,7 +200,8 @@ pub fn run(env: &Env, a: &KbenchArgs) -> Res<Outcome> {
     if bound.is_none() {
         notes.push(format!("{} has no row for {} -> no bound ratio (run tfa sol)", a.sol.display(), a.kernel));
     }
-    let mut s = summarize(&us, bound.as_ref());
+    let n_cases = raw["cases"].as_array().map(|c| c.len()).unwrap_or(1);
+    let mut s = summarize_cases(&us, n_cases, bound.as_ref());
     s["kernel"] = json!(a.kernel);
     s["source"] = raw["source"].clone();
     s["cases"] = raw["cases"].clone();
@@ -204,7 +214,7 @@ pub fn run(env: &Env, a: &KbenchArgs) -> Res<Outcome> {
         let _ = std::fs::create_dir_all(d);
     }
     std::fs::write(&out, serde_json::to_string_pretty(&s).unwrap_or_default()).map_err(|e| e.to_string())?;
-    let mut t = format!("kbench {}: median {:.2} us over {} samples ({})", a.kernel, s["median_us"].as_f64().unwrap_or(f64::NAN), us.len(), s["source"].as_str().unwrap_or(""));
+    let mut t = format!("kbench {}: median {:.2} us over {} samples ({}; mean of each case's median when there are several cases)", a.kernel, s["median_us"].as_f64().unwrap_or(f64::NAN), us.len(), s["source"].as_str().unwrap_or(""));
     if bound.is_some() {
         t += &format!(
             "\n  {:.1} GB/s  {:.1} GFLOP/s  bound {:.2} us ({})  ratio {:.2}x of bound ({:.0}% of bound)",
@@ -247,6 +257,16 @@ mod tests {
         assert!((s["ratio_vs_bound"].as_f64().unwrap() - 2.0).abs() < 1e-12);
         assert!((s["pct_of_bound"].as_f64().unwrap() - 50.0).abs() < 1e-9);
         assert_eq!(s["max_us"], 1000.0);
+    }
+
+    #[test]
+    fn mixed_cases_average_their_own_medians() {
+        let us = [100.0, 101.0, 100.0, 200.0, 201.0, 200.0, 300.0, 300.0, 302.0];
+        let s = summarize_cases(&us, 3, None);
+        assert!((s["median_us"].as_f64().unwrap() - 200.0).abs() < 1e-9);
+        assert_eq!(s["case_median_us"], json!([100.0, 200.0, 300.0]));
+        let moved = summarize_cases(&[100.0, 101.0, 100.0, 203.0, 204.0, 203.0, 300.0, 300.0, 302.0], 3, None);
+        assert!((moved["median_us"].as_f64().unwrap() - 201.0).abs() < 1e-9);
     }
 
     #[test]

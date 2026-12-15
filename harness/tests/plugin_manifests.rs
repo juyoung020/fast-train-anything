@@ -39,7 +39,7 @@ fn skill_is_map_with_done_definition_and_example() {
     assert!(s.lines().count() <= 120, "SKILL.md has {} lines (map: <= 120)", s.lines().count());
     assert!(s.contains("contract-shape.md"), "SKILL.md must point at the contract shape");
     assert!(has_done(&s), "SKILL.md needs a Done section");
-    for f in ["spec.md", "verify.md", "contract.md", "interfaces.md", "workflow.md", "agents/planner.md", "agents/worker.md", "agents/judge.md", "agents/repair.md"] {
+    for f in ["spec.md", "verify.md", "contract.md", "interfaces.md", "workflow.md", "agents/planner.md", "agents/worker.md", "agents/repair.md"] {
         assert!(s.contains(f.rsplit('/').next().unwrap()), "SKILL.md does not point at {f}");
         assert!(skill_dir().join(f).exists(), "{f} missing");
     }
@@ -47,7 +47,7 @@ fn skill_is_map_with_done_definition_and_example() {
 
 #[test]
 fn briefs_have_goal_context_done() {
-    for role in ["planner", "worker", "judge", "repair"] {
+    for role in ["planner", "worker", "repair"] {
         let s = read(&skill_dir().join(format!("agents/{role}.md")));
         for h in ["## Goal", "## Context", "## Done"] {
             assert!(s.contains(h), "agents/{role}.md misses {h}");
@@ -61,7 +61,7 @@ fn briefs_have_goal_context_done() {
 fn skill_references_only_existing_tools() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let mut files = vec![root.join("commands/tfa.md")];
-    for f in ["SKILL.md", "workflow.md", "verify.md", "spec.md", "domains/rl-env.md", "domains/sim.md", "agents/planner.md", "agents/worker.md", "agents/judge.md", "agents/repair.md"] {
+    for f in ["SKILL.md", "workflow.md", "verify.md", "spec.md", "domains/rl-env.md", "domains/sim.md", "agents/planner.md", "agents/worker.md", "agents/repair.md"] {
         files.push(skill_dir().join(f));
     }
     let word = |w: &str| !w.is_empty() && !w.starts_with('-') && w.chars().all(|c| c.is_ascii_lowercase() || c == '-');

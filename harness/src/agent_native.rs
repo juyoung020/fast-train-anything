@@ -32,7 +32,6 @@ struct Job {
 #[derive(Debug, Clone)]
 struct Launch {
     settings: Option<PathBuf>,
-    mcp: BTreeMap<String, PathBuf>,
     refs: String,
     root: PathBuf,
     project: PathBuf,
@@ -54,6 +53,7 @@ struct Flow<'a> {
     root: PathBuf,
     state: J,
     stub: Option<PathBuf>,
+    noisy: bool,
 }
 
 fn exe_name(n: &str) -> String {
@@ -204,32 +204,19 @@ impl<'a> Flow<'a> {
             }
         }
         s.push_str(&measured_context(&self.env.project));
+        if role != "repair" {
+            s.push_str(&kernel_context(&self.env.project));
+        }
         s.push_str("\n## Task\n");
         s.push_str(task);
         s
     }
 
-    fn mcp_config(&self, role: &str) -> Res<PathBuf> {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let project = std::path::absolute(&self.env.project).map_err(|e| e.to_string())?;
-        let s = json!({"mcpServers": {"tfa": {"command": exe.display().to_string(), "args": ["--project", project.display().to_string(), "mcp", "--role", role]}}});
-        let p = self.abs(&format!(".tfa/agents/mcp_{role}.json"));
-        crate::util::write_json(&p, &s)?;
-        Ok(p)
-    }
-
     fn launch(&self) -> Res<Launch> {
         let live = self.stub.is_none();
         let sol: J = load(&self.p(paths::SOL)).unwrap_or(J::Null);
-        let mut mcp = BTreeMap::new();
-        if live {
-            for r in ["planner", "worker", "repair"] {
-                mcp.insert(r.to_string(), self.mcp_config(r)?);
-            }
-        }
         Ok(Launch {
             settings: if live { Some(self.settings()?) } else { None },
-            mcp,
             refs: self.reference_roots(),
             root: self.root.clone(),
             project: std::path::absolute(&self.env.project).unwrap_or(self.env.project.clone()),
@@ -300,6 +287,12 @@ impl<'a> Flow<'a> {
             return Ok(Some(o));
         }
         Ok(None)
+    }
+
+    fn kernel_rules(&self) -> String {
+        std::fs::read_to_string(self.root.join("skills/training-fast-anything/domains/kernels.md"))
+            .map(|t| format!("\n\nKernel rules (skills/training-fast-anything/domains/kernels.md):\n{}", t.trim()))
+            .unwrap_or_default()
     }
 
     fn domain_note(&self) -> String {
@@ -390,9 +383,9 @@ impl<'a> Flow<'a> {
             `tfa spec check` now: {spec}\nKeep SPEC.md current (glossary, claims with steps, design) so `tfa spec check` passes.", self.abs(paths::SPEC_DOC).display())
     }
 
-    fn design_context(&mut self, why: &str) -> String {
+    fn design_context(&mut self) -> String {
         let spec = crate::spec_types::Spec::load(&self.p(paths::SPEC)).ok();
-        match crate::native_new::design_menu(&self.root, spec.as_ref(), why) {
+        match crate::native_new::design_menu(&self.root, spec.as_ref()) {
             Ok(v) if !v.is_empty() => {
                 self.event(json!({"design_menu": v.iter().map(|x| x.0.clone()).collect::<Vec<_>>()}));
                 format!("\n\nTechniques from the ontology closest to this problem (analyses of 291 GPU training and simulation repos; `tfa explain <id>` gives one in full, `tfa onto search \"<need>\"` finds more). Weigh each against the GPU basics and the bounds from `tfa sol` before you write the contract, and name the ones you use in technique_ids:\n{}",
@@ -406,12 +399,12 @@ impl<'a> Flow<'a> {
         }
     }
 
-    fn plan(&mut self, task_key: &str, task: String) -> Res<bool> {
+    fn plan(&mut self, task: String) -> Res<bool> {
         let mut extra = String::new();
-        let menu = self.design_context(if task_key == "plan" { "" } else { task.as_str() });
+        let menu = self.design_context();
         for round in 0..3 {
             let t = format!("{task}{menu}{}{extra}", self.spec_context());
-            let job = Job { role: "planner", key: task_key.into(), cwd: self.env.project.clone(), prompt: self.prompt("planner", None, &t), round };
+            let job = Job { role: "planner", key: "plan".into(), cwd: self.env.project.clone(), prompt: self.prompt("planner", None, &t), round };
             let r = self.dispatch(vec![job])?;
             let (ok, text) = self.check_contract()?;
             if ok {
@@ -589,6 +582,22 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         }).collect()
     }
 
+    fn measure_steady(&mut self, round: usize) -> Res<(Option<Speed>, bool)> {
+        let mut sp = None;
+        for attempt in 0..2 {
+            crate::util::take_gpu_busy();
+            self.noisy = false;
+            sp = self.measure(round)?;
+            if !(crate::util::take_gpu_busy() | self.noisy) {
+                return Ok((sp, false));
+            }
+            if attempt == 0 {
+                self.event(json!({"gpu_busy_remeasure": round}));
+            }
+        }
+        Ok((sp, true))
+    }
+
     fn measure(&mut self, round: usize) -> Res<Option<Speed>> {
         self.stage("measure")?;
         let fp = crate::baseline::fta_prof_path(self.env, None)?;
@@ -672,6 +681,13 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             found = runs(&std::fs::read_to_string(dir.join("target.log")).unwrap_or_default());
         }
         self.event(json!({"step_from_plain_build": plain_build}));
+        if let (Some(lo), Some(hi)) = (found.first(), found.last()) {
+            let spread = (hi.1 / hi.0) / (lo.1 / lo.0);
+            if plain_build && spread > PLAIN_SPREAD_MAX {
+                self.noisy = true;
+                self.event(json!({"plain_runs_spread": spread}));
+            }
+        }
         if let Some(&(n, ms)) = found.get(found.len() / 2) {
             if n > 0.0 && ms > 0.0 {
                 let sps = n / (ms / 1e3);
@@ -759,8 +775,15 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         let mut jobs = vec![];
         for (m, item) in items {
             self.sync_wt(&m)?;
-            let task = format!("Repair item for module `{m}` (round {round}):\n{item}\nThe numbers above are the harness's measurement (end-measurement deep pass stage share, disasm stall causes, ptxas spills, registers and local working set when pasted); act on them. Inputs for verify failures: {} and {}. The design is fixed after the first plan; every change happens here, in your module, as large as the measurement asks for.",
-                self.abs(paths::VERIFY).display(), self.abs(paths::BISECT).display());
+            let stuck_file = self.p(&format!(".tfa/stuck/{m}.json"));
+            let stuck = load::<J>(&stuck_file).ok().and_then(|j| j["failure"].as_str().map(|f| format!("\nYour module's previous session ended while this check still failed (it stopped {} times on the same failure); start from it:\n{}\n", j["blocked_stops"], crate::util::clip(f, 1500))));
+            if stuck.is_some() {
+                let _ = std::fs::remove_file(&stuck_file);
+                self.event(json!({"stuck_read": m}));
+            }
+            let item = format!("{}{item}", stuck.unwrap_or_default());
+            let task = format!("Repair item for module `{m}` (round {round}):\n{item}\nThe numbers above are the harness's measurement (end-measurement deep pass stage share, disasm stall causes, ptxas spills, registers and local working set when pasted); act on them. Inputs for verify failures: {}{}. The design is fixed after the first plan; every change happens here, in your module, as large as the measurement asks for.{}",
+                self.abs(paths::VERIFY).display(), if self.p(paths::BISECT).exists() { format!(" and {}", self.abs(paths::BISECT).display()) } else { String::new() }, self.kernel_rules());
             jobs.push(Job { role: "repair", key: m.clone(), cwd: self.wt(&m), prompt: self.prompt("repair", Some(&m), &task), round });
         }
         self.dispatch(jobs)?;
@@ -991,7 +1014,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 + DESIGN_START
                 + &self.first_target().map(|(x, t, what)| format!(" Target: the first measured build is at least {x:.0}x {what}, a step of at most {t:.1} us, and later rounds only polish it, so the skeleton is chosen here with headroom.")).unwrap_or_default()
                 + &self.domain_note();
-            if !self.plan("plan", task)? {
+            if !self.plan(task)? {
                 self.save()?;
                 return Ok(Outcome::fail("planner: contract check never passed", "see .tfa/flow.json and tfa contract check"));
             }
@@ -1106,7 +1129,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let _ = git(&native, &["-c", "user.name=tfa", "-c", "user.email=tfa@local", "commit", "-q", "-m", &format!("verified build, round {measured_round}")]);
             let round = measured_round;
             measured_round += 1;
-            let sp = self.measure(round)?;
+            let (sp, noisy) = self.measure_steady(round)?;
+            let busy = if noisy { " (measured while other programs kept the GPU busy or its plain runs disagreed)" } else { "" };
             let Some(s) = sp else {
                 if self.back_to_best(&best, best_cycle, &mut fix_cycles, &mut speed_cycles, &mut note, "its end measurement failed") { continue; }
                 self.fail(&format!("end measurement of round {round} failed"));
@@ -1127,7 +1151,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let faster = best.as_ref().map(|b| s.env_steps_per_s > b.1 * 1.02).unwrap_or(true);
             let nondet = if faster && best.is_some() { self.nondeterministic(round) } else { None };
             let kept = faster && nondet.is_none();
-            self.record_round(&format!("Round {round} result: {:.1} us/step, {}", s.step_median_us, if kept { "kept as the new best".to_string() } else if let Some(d) = &nondet { format!("reverted: faster but not deterministic ({})", crate::util::clip(d, 200)) } else { "reverted (not 2% faster than the best)".to_string() }));
+            self.record_round(&format!("Round {round} result: {:.1} us/step, {}{busy}", s.step_median_us, if kept { "kept as the new best".to_string() } else if let Some(d) = &nondet { format!("reverted: faster but not deterministic ({})", crate::util::clip(d, 200)) } else { "reverted (not 2% faster than the best)".to_string() }));
             if kept {
                 best = Some((round, s.env_steps_per_s, commit.clone()));
                 best_cycle = speed_cycles;
@@ -1175,13 +1199,6 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let best_round = best.as_ref().map(|b| b.0).unwrap_or(round);
             let measured = gap["kernels"].as_array().is_some_and(|a| a.iter().any(|r| r["measured_us_per_step"].is_number()));
             let decision = if measured { self.judge() } else { None };
-            if best.is_some() {
-                let stopped = matches!(decision, Some(Decision::Stop { .. }));
-                match crate::calib::record_project(&self.env.project, &self.p(&format!(".tfa/final/rounds/r{best_round}/gap.json")), stopped) {
-                    Ok(c) => self.event(json!({"calibration": c})),
-                    Err(e) => self.event(json!({"calibration_error": e})),
-                }
-            }
             if matches!(decision, Some(Decision::Remeasure { .. })) && !remeasured {
                 remeasured = true;
                 self.event(json!({"remeasure": round}));
@@ -1205,13 +1222,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let slots = self.slot_modules();
             let kernel_module: BTreeMap<String, String> = gap["kernels"].as_array().into_iter().flatten()
                 .filter_map(|r| Some((r["kernel"].as_str()?.to_string(), r["module"].as_str().unwrap_or("runner").to_string()))).collect();
-            let row = |k: &str| gap["kernels"].as_array().and_then(|a| a.iter().find(|r| r["kernel"].as_str() == Some(k))).cloned().unwrap_or(J::Null);
             let (mut structural, focus, diagnose): (Vec<String>, Option<BTreeSet<String>>, Option<(String, String, String)>) = match &decision {
                 Some(Decision::Replan { reason, kernels }) => (vec![format!("judge: {reason}; largest design bounds: {}\n{}", kernels.join(", "), crate::gap::why_slow_lines(&gap, &[]))], Some(BTreeSet::new()), None),
-                Some(Decision::ReturnToPlanner { kernel, reason }) => {
-                    let menu = row(kernel)["techniques"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join("; ")).unwrap_or_default();
-                    (vec![format!("judge: {reason}\nkernel `{kernel}` returns to the planner; algorithm menu: {menu}\n{}", crate::gap::why_slow_lines(&gap, std::slice::from_ref(kernel)))], Some(BTreeSet::new()), None)
-                }
                 Some(Decision::Diagnose { kernel, hypothesis }) => {
                     let m = kernel_module.get(kernel).cloned().unwrap_or_else(|| "runner".into());
                     let check = self.sanitize(best_round, kernel);
@@ -1222,9 +1234,11 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 _ => (structural, None, None),
             };
             let mut items: BTreeMap<String, String> = BTreeMap::new();
+            let tech_ids: BTreeSet<String> = au.items.values().flatten().filter(|i| i.level != "structural").flat_map(|i| i.techniques.iter().take(TECHNIQUES_PER_ITEM).cloned()).collect();
+            let briefs = crate::agent::technique_briefs(&self.root, &tech_ids);
             for (m, v) in &au.items {
                 if focus.as_ref().is_some_and(|f| !f.contains(m)) { continue; }
-                let s: Vec<String> = v.iter().filter(|i| i.level != "structural").map(|i| format!("- {} {} {:.0}% of step: {}{}", i.kernel.as_deref().unwrap_or("-"), i.finding, i.severity * 100.0, crate::util::clip(&i.evidence, 160), if i.techniques.is_empty() { String::new() } else { format!(" (techniques: {}; tfa onto search / tfa explain <id>)", i.techniques.join(", ")) })).collect();
+                let s: Vec<String> = v.iter().filter(|i| i.level != "structural").map(|i| format!("- {} {} {:.0}% of step: {}{}", i.kernel.as_deref().unwrap_or("-"), i.finding, i.severity * 100.0, crate::util::clip(&i.evidence, 160), if i.techniques.is_empty() { String::new() } else { format!("\n  techniques from the ontology (tfa explain <id> for more uses, tfa onto search for others):\n{}", i.techniques.iter().take(TECHNIQUES_PER_ITEM).map(|t| format!("  - {}", briefs.get(t).cloned().unwrap_or_else(|| t.clone()))).collect::<Vec<_>>().join("\n")) })).collect();
                 if !s.is_empty() && slots.contains(m) {
                     items.insert(m.clone(), format!("audit items (bottlenecks of the end measurement; take the kernel below its lower bounds):\n{}", s.join("\n")));
                 }
@@ -1344,7 +1358,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         }
         if self.stub.is_none() && verified_once {
             self.stage("train-eq")?;
-            let ta: TrainEqArgs = parse(&["--background", "--native-cmd", &format!("{} --fta-train --seed {{seed}} --steps {{steps}} --log-csv {{log}}", self.run_cmd())]);
+            let ta: TrainEqArgs = parse(&["--native-cmd", &format!("{} --fta-train --seed {{seed}} --steps {{steps}} --log-csv {{log}}", self.run_cmd())]);
             if let Ok(o) = crate::train_eq::run(self.env, &ta) {
                 self.event(json!({"train_eq": o.verdict}));
             }
@@ -1367,6 +1381,10 @@ Your worktree now holds main merged under your version of each conflicting hunk;
     }
 }
 
+fn short_num(v: &J) -> String {
+    v.as_f64().map(|x| if x.abs() >= 100.0 || x.fract() == 0.0 { format!("{x:.0}") } else { format!("{x:.2}") }).unwrap_or("-".into())
+}
+
 pub fn measured_context(project: &Path) -> String {
     let res = if crate::ptxas::stale(project) { Default::default() } else { crate::ptxas::load(project).unwrap_or_default() };
     let gap: J = load(&project.join(".tfa/gap.json")).unwrap_or(J::Null);
@@ -1375,7 +1393,7 @@ pub fn measured_context(project: &Path) -> String {
     if res.is_empty() && gap.is_null() && sol.is_null() {
         return String::new();
     }
-    let f = |v: &J| v.as_f64().map(|x| if x.abs() >= 100.0 || x.fract() == 0.0 { format!("{x:.0}") } else { format!("{x:.2}") }).unwrap_or("-".into());
+    let f = short_num;
     let mut s = String::from("\n## Measured\nThe harness measures after every build. These numbers come from its tools; read them here or in the named files, never recompute or re-measure them by hand.\n");
     let base = speed["step_median_us"].as_f64();
     if let Some(st) = gap["step_us"].as_f64() {
@@ -1389,6 +1407,14 @@ pub fn measured_context(project: &Path) -> String {
         s += &format!("- latencies (.tfa/sol.json latency.probe): f32 fma {} ns, f64 fma {} ns, ex2 {} ns, shfl {} ns, shared load {} ns, block barrier {} us, grid sync {} us, graph node {} us, {} SMs\n",
             f(&lp["fma_f32_ns"]), f(&lp["fma_f64_ns"]), f(&lp["ex2_ns"]), f(&lp["shfl_ns"]), f(&lp["lds_ns"]), f(&lp["block_stage_us"]), f(&lp["grid_sync_us"]), f(&lp["graph_node_us"]), f(&lp["sms"]));
     }
+    s
+}
+
+pub fn kernel_context(project: &Path) -> String {
+    let res = if crate::ptxas::stale(project) { Default::default() } else { crate::ptxas::load(project).unwrap_or_default() };
+    let gap: J = load(&project.join(".tfa/gap.json")).unwrap_or(J::Null);
+    let f = short_num;
+    let mut s = String::new();
     let contract = crate::contract_types::Contract::load(&project.join(paths::CONTRACT)).ok();
     let names: Vec<String> = match &contract {
         Some(c) => c.kernels.iter().map(|k| k.name.clone()).collect(),
@@ -1418,7 +1444,9 @@ pub const DESIGN_START: &str = " The design starts at the ideal bound: the first
 
 pub const FIRST_TARGET_X_CPU: f64 = 110.0;
 pub const PLAIN_RUNS: usize = 3;
-pub const PLATEAU_ROUNDS: usize = 3;
+pub const PLAIN_SPREAD_MAX: f64 = 1.10;
+const TECHNIQUES_PER_ITEM: usize = 3;
+const PLATEAU_ROUNDS: usize = 3;
 pub const ROUNDS_PROMPT_CHARS: usize = 12000;
 pub const KBENCH_DIR: &str = ".tfa/kbench";
 pub const FIRST_TARGET_X_TORCH: f64 = 10.0;
@@ -1502,9 +1530,6 @@ fn run_agent(j: &Job, seq: u64, stub: Option<&Path>, l: &Launch) -> J {
     if let Some(s) = &l.settings {
         c.arg("--settings").arg(s);
     }
-    if let Some(m) = l.mcp.get(j.role) {
-        c.arg("--mcp-config").arg(m);
-    }
     if let Some(m) = crate::registry::get().models.get(j.role) {
         c.arg("--model").arg(m);
     }
@@ -1571,7 +1596,7 @@ pub fn run(env: &Env, a: &GoNativeArgs) -> Res<Outcome> {
         "stage": "start", "measurements": [], "agents": [], "events": [], "questions_routed": prev["questions_routed"].clone().as_array().cloned().unwrap_or_default(),
         "best": if prev["best"]["commit"].is_string() && env.path(&format!(".tfa/final/rounds/r{}/speed.json", prev["best"]["round"].as_u64().unwrap_or(0))).exists() { prev["best"].clone() } else { J::Null },
     });
-    let mut f = Flow { env, a, root, state, stub };
+    let mut f = Flow { env, a, root, state, stub, noisy: false };
     f.save()?;
     f.go()
 }

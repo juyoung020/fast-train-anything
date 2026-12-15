@@ -5,6 +5,18 @@ use std::collections::{BTreeMap, HashMap};
 
 fn api_name<'a>(e: &'a GpuEvent) -> Option<&'a str> { if let GpuEventKind::Api { name } = &e.kind { Some(name.as_str()) } else { None } }
 fn is_launch(n: &str) -> bool { n.starts_with("cudaLaunchKernel") || n.starts_with("cuLaunchKernel") || n.starts_with("cudaLaunchCooperativeKernel") }
+fn union_ns(sp: &mut [(u64, u64)]) -> u64 {
+    sp.sort_unstable();
+    let (mut total, mut cur) = (0u64, None::<(u64, u64)>);
+    for &(a, b) in sp.iter() {
+        cur = match cur {
+            Some((s, e)) if a <= e => Some((s, e.max(b))),
+            Some((s, e)) => { total += e - s; Some((a, b)) }
+            None => Some((a, b)),
+        };
+    }
+    total + cur.map(|(s, e)| e.saturating_sub(s)).unwrap_or(0)
+}
 fn is_graph_launch(n: &str) -> bool { n.starts_with("cudaGraphLaunch") || n.starts_with("cuGraphLaunch") }
 fn is_graph_build(n: &str) -> bool {
     n.starts_with("cudaGraphInstantiate") || n.starts_with("cuGraphInstantiate") || n.starts_with("cudaStreamBeginCapture") || n.starts_with("cudaStreamEndCapture") || n.starts_with("cuStreamBeginCapture") || n.starts_with("cuStreamEndCapture")
@@ -199,10 +211,10 @@ pub fn region_table(s: &Session) -> Vec<RegionRow> {
         let kd: Vec<u64> = ks.iter().filter(|k| k.2 == kernel && k.1 + slack >= t0 && k.0 <= t1 + slack).map(|k| k.1 - k.0).collect();
         let kmean = kd.iter().sum::<u64>() / kd.len().max(1) as u64;
         let starts: Vec<u64> = ks.iter().filter(|k| k.2 == kernel).map(|k| k.0).collect();
-        let mut cell: HashMap<(usize, u32), u64> = HashMap::new();
-        for x in &v { *cell.entry((starts.partition_point(|&t| t <= x.0.start_ns / 2 + x.0.end_ns / 2), x.0.block)).or_default() += x.0.end_ns.saturating_sub(x.0.start_ns); }
+        let mut spans: HashMap<(usize, u32), Vec<(u64, u64)>> = HashMap::new();
+        for x in v.iter().filter(|x| x.1) { spans.entry((starts.partition_point(|&t| t <= x.0.start_ns / 2 + x.0.end_ns / 2), x.0.block)).or_default().push((x.0.start_ns, x.0.end_ns)); }
         let mut wall: HashMap<usize, u64> = HashMap::new();
-        for ((l, _), ns) in &cell { let w = wall.entry(*l).or_default(); *w = (*w).max(*ns); }
+        for ((l, _), sp) in spans.iter_mut() { let w = wall.entry(*l).or_default(); *w = (*w).max(union_ns(sp)); }
         let run_ns = kmean * wall.len() as u64;
         let total_ns: u64 = wall.values().sum();
         let mut sm: HashMap<u32, u64> = HashMap::new();
@@ -258,4 +270,14 @@ pub fn mem_summary(s: &Session) -> Option<MemSummary> {
         peak_live_bytes: m.snapshots.iter().map(|x| x.peak_bytes).max().unwrap_or(0),
         snapshots: m.snapshots.iter().map(|x| format!("{}: {} live in {} segments{}", x.reason, mb(x.live_bytes), x.live_count, if x.requested > 0 { format!(", request {}", mb(x.requested)) } else { String::new() })).collect(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn region_time_counts_overlapping_warps_once() {
+        let mut sp = vec![(0, 100), (10, 60), (50, 120), (200, 250)];
+        assert_eq!(super::union_ns(&mut sp), 170);
+        assert_eq!(super::union_ns(&mut []), 0);
+    }
 }

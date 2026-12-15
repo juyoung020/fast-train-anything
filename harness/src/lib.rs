@@ -27,7 +27,6 @@ pub mod preflight;
 pub mod baseline;
 pub mod native_rec;
 pub mod bisect;
-pub mod calib;
 pub mod judge;
 pub mod card_audit;
 pub mod card_coverage;

@@ -102,19 +102,12 @@ pub fn get() -> &'static Registry {
     R.get_or_init(|| Registry::parse(YAML).expect("tool_registry.yaml"))
 }
 
-pub fn last_cand_id(project: &Path) -> Option<String> {
-    let t = std::fs::read_to_string(project.join(crate::judge::CANDIDATES)).ok()?;
-    let l = t.lines().rev().find(|l| !l.trim().is_empty())?;
-    serde_json::from_str::<J>(l).ok()?.get("id").map(|v| v.as_str().map(String::from).unwrap_or_else(|| v.to_string()))
-}
-
 pub struct Usage<'a> {
     pub role: &'a str,
     pub tool: &'a str,
     pub ms: u128,
     pub out_bytes: usize,
     pub trigger: Option<&'a str>,
-    pub cand_id: Option<String>,
 }
 
 pub fn log_usage(project: &Path, u: &Usage) {
@@ -122,9 +115,8 @@ pub fn log_usage(project: &Path, u: &Usage) {
         return;
     }
     let tier = get().get(u.tool).map(|e| e.tier.as_str()).unwrap_or("unlisted");
-    let cand = u.cand_id.clone().or_else(|| last_cand_id(project));
     let row = json!({"ts": now(), "role": u.role, "tool": u.tool, "tier": tier, "ms": u.ms, "out_bytes": u.out_bytes,
-        "trigger": u.trigger, "cand_id": cand, "unique_kill": J::Null, "decision_changed": J::Null});
+        "trigger": u.trigger});
     use std::io::Write;
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(project.join(USAGE)) {
         let _ = writeln!(f, "{row}");
@@ -136,17 +128,11 @@ pub fn rollup(rows: &[J]) -> J {
     for r in rows {
         let t = r["tool"].as_str().unwrap_or("?").to_string();
         let e = per.entry(t.clone()).or_insert_with(|| {
-            json!({"tool": t, "tier": r["tier"], "calls": 0, "ms": 0, "out_bytes": 0, "decision_changed": 0, "unique_kill": 0, "roles": [], "triggers": {}})
+            json!({"tool": t, "tier": r["tier"], "calls": 0, "ms": 0, "out_bytes": 0, "roles": [], "triggers": {}})
         });
         e["calls"] = json!(e["calls"].as_u64().unwrap_or(0) + 1);
         e["ms"] = json!(e["ms"].as_u64().unwrap_or(0) + r["ms"].as_u64().unwrap_or(0));
         e["out_bytes"] = json!(e["out_bytes"].as_u64().unwrap_or(0) + r["out_bytes"].as_u64().unwrap_or(0));
-        if r["decision_changed"] == json!(true) {
-            e["decision_changed"] = json!(e["decision_changed"].as_u64().unwrap_or(0) + 1);
-        }
-        if r["unique_kill"] == json!(true) {
-            e["unique_kill"] = json!(e["unique_kill"].as_u64().unwrap_or(0) + 1);
-        }
         if let Some(role) = r["role"].as_str() {
             let roles = e["roles"].as_array_mut().unwrap();
             if !roles.iter().any(|x| x == role) {

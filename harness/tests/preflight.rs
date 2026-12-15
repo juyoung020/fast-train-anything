@@ -125,16 +125,6 @@ fn q5_glossary_check() {
 }
 
 #[test]
-fn q5_glossary_slice() {
-    case("q5_glossary_slice");
-}
-
-#[test]
-fn q5_glossary_learn() {
-    case("q5_glossary_learn");
-}
-
-#[test]
 fn q5_glossary_coined_planner() {
     case("q5_glossary_coined_planner");
 }

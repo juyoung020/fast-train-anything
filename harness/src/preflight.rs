@@ -22,7 +22,7 @@ pub const CASES: &[(&str, &str, &str)] = &[
     ("p2_judge_replay", "P2", "judge replay step 1230.9, design 44.4 from current sol.json, ideal 20.0 is not replan"),
     ("p2_revert_no_candidate", "P2", "a reverted round appends no candidate row"),
     ("p3_diagnose_numbers", "P3", "the Diagnose item carries harness-measured deep/disasm numbers"),
-    ("p4_change_request_folded", "P4", "a worker-filed change request reaches the plan prompt and contract check passes after folding"),
+    ("p4_change_request_folded", "P4", "a filed change request reaches the plan prompt and contract check passes after folding"),
     ("p5_backslash_route", "P5", "a backslash nvcc error routes to one module repair"),
     ("p6_stale_gpu_lock", "P6", "a stale .tfa/gpu-lock of a dead pid is broken"),
     ("p7_prompt_lint", "P7", "prompts and briefs carry no stale instructions and no conflicting verify orders"),
@@ -33,8 +33,6 @@ pub const CASES: &[(&str, &str, &str)] = &[
     ("q4_kbench_per_launch", "Q4", "kbench compares one launch against per-launch bounds (L=128)"),
     ("q4_mcp_registry_sync", "Q4", "mcp.rs and tool_registry.yaml list the same tools; every MCP parameter is a CLI option"),
     ("q5_glossary_check", "Q5", "a coined term, one word with two meanings and a field gone from code fail; standard and code names pass"),
-    ("q5_glossary_slice", "Q5", "the role/module glossary slice carries one-line terms with definitions under 2 KB"),
-    ("q5_glossary_learn", "Q5", "glossary learn lists project terms recurring in 2 projects"),
     ("q5_glossary_coined_planner", "Q5", "a planner-written coined term fails spec check and contract check, so the plan loop gives it back"),
     ("b1_dram_ratio_diagnose", "B1", "a big kernel moving 3x the DRAM bytes it needs goes to Diagnose naming global memory traffic"),
     ("b2_transfer_end_check", "B2", "host-device copies inside the measured loop above the declared export fail the end check; setup and result copies do not count"),
@@ -341,7 +339,7 @@ fn p6_stale_gpu_lock(c: &Ctx) -> Res<V> {
     std::env::remove_var("FTA_GPU_LOCK_HELD");
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let g = crate::util::gpu_lock();
+        let g = crate::util::gpu_lock_take();
         let _ = tx.send(());
         drop(g);
     });
@@ -810,23 +808,6 @@ fn q5_glossary_check(_c: &Ctx) -> Res<V> {
     Ok(if got == ["Gizmo", "Spill", "L1 cache"] { V::Pass("Gizmo coined, Spill field gone, L1 two meanings; Warp and Kernel slot pass".into()) } else { V::Fail(format!("{got:?}")) })
 }
 
-fn q5_glossary_slice(c: &Ctx) -> Res<V> {
-    let p = c.base.join("q5_glossary_slice");
-    w(&p.join("SPEC.md"), "# S\n\n## Glossary\n\n**Env step**: one physics tick of the sim module.\n")?;
-    let s = crate::glossary::glossary_slice_in(Some(&c.root), Some(&p), "worker", "sim");
-    let ok = s.len() <= crate::glossary::SLICE_MAX && s.contains("- Env step: one physics tick") && s.lines().count() > 3;
-    Ok(if ok { V::Pass(format!("{} bytes, {} terms", s.len(), s.lines().count() - 1)) } else { V::Fail(format!("slice {} bytes: {}", s.len(), crate::util::clip(&s, 200))) })
-}
-
-fn q5_glossary_learn(c: &Ctx) -> Res<V> {
-    let d = c.base.join("q5_glossary_learn");
-    for (n, g) in [("a", "**Lane**: one env.\n**Horizon**: steps."), ("b", "**lane**: one env."), ("c", "**Solo**: x.")] {
-        w(&d.join(n).join("SPEC.md"), &format!("## Glossary\n\n{g}\n"))?;
-    }
-    let r = crate::glossary::recurring(&[d.join("a"), d.join("b"), d.join("c")]);
-    Ok(if r == [("Lane".to_string(), 2)] { V::Pass("Lane recurs in 2 projects".into()) } else { V::Fail(format!("{r:?}")) })
-}
-
 fn q5_glossary_coined_planner(c: &Ctx) -> Res<V> {
     let p = c.project("q5_glossary_coined_planner")?;
     let word = format!("{}{}", "Zorb", "quixel");
@@ -874,8 +855,6 @@ fn dispatch(c: &Ctx, id: &str) -> Res<V> {
         "q4_kbench_per_launch" => q4_kbench_per_launch(c),
         "q4_mcp_registry_sync" => q4_mcp_registry_sync(c),
         "q5_glossary_check" => q5_glossary_check(c),
-        "q5_glossary_slice" => q5_glossary_slice(c),
-        "q5_glossary_learn" => q5_glossary_learn(c),
         "q5_glossary_coined_planner" => q5_glossary_coined_planner(c),
         "b1_dram_ratio_diagnose" => b1_dram_ratio_diagnose(c),
         "b2_transfer_end_check" => b2_transfer_end_check(c),

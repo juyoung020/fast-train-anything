@@ -22,13 +22,13 @@ tools:
     roles: [planner]
     when_to_use: Use when you need the speed-of-light bound per step or per kernel; try reading .tfa/sol.json first if spec and contract are unchanged.
     upstream_trigger: "baseline: pass; contract check: pass"
-    desc: Speed-of-light bound from spec.yaml and the contract - FLOPs/bytes per step and env step, device peaks, waves, tail, co-residency, calibrated and raw predictions, max speedup. Writes .tfa/sol.json.
+    desc: Speed-of-light bound from spec.yaml and the contract - FLOPs/bytes per step and env step, device peaks, waves, tail, co-residency, predictions, max speedup. Writes .tfa/sol.json.
   - tool: tfa_judge
     cli: tfa judge
     tier: flow
     when_to_use: Use when an end measurement exists and you must pick the next action; try reading .tfa/judge.json first if nothing was measured since.
     upstream_trigger: "verify: pass after final measurement"
-    desc: Judge decision from the end measurement - stop, replan, repair, return to planner, fix the cost model or diagnose; each verdict carries next pointers. Writes .tfa/judge.json and appends .tfa/candidates.jsonl.
+    desc: Judge decision from the end measurement - stop, replan, repair, diagnose or remeasure. Writes .tfa/judge.json and appends .tfa/candidates.jsonl.
   - tool: tfa_onto_search
     cli: tfa onto search
     tier: core
@@ -52,11 +52,10 @@ tools:
     desc: The gate. stage=true writes verify_in/ for the native binary; otherwise compares verify_out/ with truth - L1 per-module cases, L2 trajectory then distributions, L3 statistics. Updates native/status.json; a failure names the owner file, the reproduce command and next pointers.
   - tool: tfa_contract_request
     cli: tfa contract request
-    tier: core
-    roles: [worker, repair]
-    when_to_use: Use when the contract blocks you; try tfa_spec_ask first if the gap is a missing spec detail rather than a contract change.
-    upstream_trigger: "contract check: fail; worker blocked"
-    desc: Record a contract change you need in SPEC.md as a new open CR instead of deviating from the contract.
+    tier: cli_only
+    when_to_use: Use when a person wants the next first plan to change the contract; the planner folds open requests at the start of its plan.
+    upstream_trigger: "person: contract change wanted"
+    desc: Record a contract change in SPEC.md as a new open CR for the next first plan.
   - tool: tfa_spec_ask
     cli: tfa spec ask
     tier: core
@@ -143,8 +142,7 @@ tools:
     desc: The one producer of registers, stack, spills and shared memory per kernel, from nvcc -Xptxas -v. Writes .tfa/native/resources.json.
   - tool: tfa_native_structure
     cli: tfa native structure
-    tier: core
-    roles: [repair]
+    tier: cli_only
     when_to_use: Use when an end measurement exists and you need to see whether the build follows the GPU basics (one launch, one block's data on-chip, little global memory, copies only at the ends); try tfa_report first for the whole run.
     upstream_trigger: "end measurement: done; judge: Diagnose"
     desc: Per kernel from the end measurement - launches per step, grid x block, waves, theoretical and achieved occupancy, static and dynamic shared memory and its wavefronts per launch, registers, local memory, DRAM bytes vs needed, global bytes another kernel reads - with the step's host copies and host sync, each row marked against P4, B1/B3, B5 and P5. --prof recomputes older runs from their profile.

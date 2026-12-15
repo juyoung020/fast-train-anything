@@ -126,7 +126,7 @@ pub fn run(project: &Path, name: &str) -> Res<()> {
     let t0 = Instant::now();
     let mut base = json!({"name": name, "cmd": cmd, "runner_pid": std::process::id(), "started": started, "timeout_s": spec["timeout_s"]});
     let mut c = Command::new(resolve_prog(&cmd[0]));
-    c.args(&cmd[1..]).current_dir(project).env("TFA_JOB", name).stdin(Stdio::null()).stdout(log).stderr(log2);
+    c.args(&cmd[1..]).current_dir(project).stdin(Stdio::null()).stdout(log).stderr(log2);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

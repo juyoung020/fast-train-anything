@@ -212,7 +212,7 @@ pub fn core_part_block(text: &str) -> Option<String> {
     } else {
         return None;
     };
-    Some(format!("blocked: this re-implements the fta-core part {part}. Include it from fta-core (kernels/*.cuh) and call it; when it lacks what you need (another dtype, several values in one pass), ask for the change with `tfa contract request` instead of a private copy"))
+    Some(format!("blocked: this re-implements the fta-core part {part}. Include it from fta-core (kernels/*.cuh) and call it; when it lacks what you need (another dtype, several values in one pass), use the part as it is and write what it lacks in SPEC.md ## Rounds instead of a private copy"))
 }
 
 pub fn self_measure_cmd_block(cmd: &str) -> Option<String> {

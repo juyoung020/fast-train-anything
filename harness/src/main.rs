@@ -62,7 +62,7 @@ enum Cmd {
     Baseline(native_cli::BaselineArgs),
     #[command(about = "speed-of-light bound per step / env step (.tfa/sol.json)")]
     Sol(native_cli::SolArgs),
-    #[command(about = "judge decision from the end measurement (CR-4): replan, repair, return to planner, fix the cost model, diagnose or stop; writes .tfa/judge.json and appends .tfa/candidates.jsonl")]
+    #[command(about = "judge decision from the end measurement (CR-4): replan, repair, diagnose, remeasure or stop; writes .tfa/judge.json and appends .tfa/candidates.jsonl")]
     Judge(judge::JudgeArgs),
     #[command(about = "computation spec: `ask` a question the analysis role answers in spec.yaml")]
     Spec {
@@ -313,7 +313,7 @@ fn log_cli(t0: std::time::Instant) {
     let project = project.unwrap_or_else(cwd_project);
     let role = std::env::var("FTA_ROLE").ok().filter(|r| !r.is_empty()).unwrap_or_else(|| "cli".into());
     let trigger = std::env::var("TFA_TRIGGER").ok();
-    tfa::registry::log_usage(&project, &tfa::registry::Usage { role: &role, tool: &e.tool, ms: t0.elapsed().as_millis(), out_bytes: OUT_BYTES.load(std::sync::atomic::Ordering::Relaxed), trigger: trigger.as_deref(), cand_id: std::env::var("TFA_CAND_ID").ok() });
+    tfa::registry::log_usage(&project, &tfa::registry::Usage { role: &role, tool: &e.tool, ms: t0.elapsed().as_millis(), out_bytes: OUT_BYTES.load(std::sync::atomic::Ordering::Relaxed), trigger: trigger.as_deref() });
 }
 
 fn cwd_project() -> PathBuf {
@@ -485,7 +485,7 @@ mod tests {
                 }
                 let want = [
                     "tfa_go", "tfa_sol", "tfa_onto_search", "tfa_contract_check", "tfa_verify", "tfa_spec_check", "tfa_glossary_check", "tfa_explain", "tfa_job_status",
-                    "tfa_spec_ask", "tfa_contract_request", "tfa_kbench", "tfa_native_resources",
+                    "tfa_spec_ask", "tfa_kbench", "tfa_native_resources",
                 ];
                 for n in want {
                     assert!(mcp::TOOLS.iter().any(|t| t.name == n), "MCP tool {n} missing");

@@ -4,7 +4,7 @@ use crate::util::Res;
 use serde::Serialize;
 use serde_json::json;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Term {
@@ -27,7 +27,6 @@ pub struct ChangeRequest {
 }
 
 pub const STANDARD_TERMS: &str = "ontology/standard_terms.txt";
-pub const SLICE_MAX: usize = 2000;
 
 pub fn section<'a>(md: &'a str, name: Option<&str>) -> Vec<&'a str> {
     let Some(name) = name else { return md.lines().collect() };
@@ -146,67 +145,6 @@ pub fn check_terms(terms: &[(String, Term)], code: &str, std: &[String]) -> Vec<
         }
     }
     out
-}
-
-pub fn glossary_slice_in(root: Option<&Path>, project: Option<&Path>, role: &str, module: &str) -> String {
-    let mut proj = project.map(project_glossary).unwrap_or_default();
-    let m = module.to_lowercase();
-    proj.sort_by_key(|t| !(m.is_empty() || t.def.to_lowercase().contains(&m) || t.term.to_lowercase().contains(&m)));
-    let brief = root.and_then(|r| std::fs::read_to_string(r.join(format!("skills/training-fast-anything/agents/{role}.md"))).ok()).unwrap_or_default().to_lowercase();
-    let mut general = root.map(fta_glossary).unwrap_or_default();
-    general.sort_by_key(|t| !brief.contains(&t.term.to_lowercase()));
-    let mut out = String::from("Glossary (use these words in these senses):\n");
-    let mut seen: Vec<String> = vec![];
-    for t in proj.iter().chain(&general) {
-        let l = format!("- {}: {}\n", t.term, crate::util::clip(&t.def, 160));
-        if seen.contains(&t.term.to_lowercase()) || out.len() + l.len() > SLICE_MAX {
-            continue;
-        }
-        seen.push(t.term.to_lowercase());
-        out.push_str(&l);
-    }
-    out
-}
-
-pub fn guess_root() -> Option<PathBuf> {
-    let ok = |d: &Path| d.join("skills/training-fast-anything/GLOSSARY.md").exists();
-    if let Some(r) = std::env::var_os("CLAUDE_PLUGIN_ROOT").map(PathBuf::from).filter(|r| ok(r)) {
-        return Some(r);
-    }
-    std::env::current_exe().ok()?.ancestors().find(|d| ok(d)).map(Path::to_path_buf)
-}
-
-pub fn glossary_slice(role: &str, module: &str) -> String {
-    let project = std::env::current_dir().ok().and_then(|d| crate::hook::project_of(&d));
-    glossary_slice_in(guess_root().as_deref(), project.as_deref(), role, module)
-}
-
-pub fn recurring(projects: &[PathBuf]) -> Vec<(String, usize)> {
-    let mut m: BTreeMap<String, (String, std::collections::BTreeSet<usize>)> = BTreeMap::new();
-    for (i, p) in projects.iter().enumerate() {
-        for t in project_glossary(p) {
-            m.entry(t.term.to_lowercase()).or_insert((t.term.clone(), Default::default())).1.insert(i);
-        }
-    }
-    m.into_values().filter(|(_, s)| s.len() >= 2).map(|(t, s)| (t, s.len())).collect()
-}
-
-pub fn run_learn(env: &Env, projects: &[PathBuf]) -> Res<Outcome> {
-    let root = env.plugin_root()?;
-    let mut ps: Vec<PathBuf> = projects.iter().map(|p| env.path(p)).collect();
-    if ps.is_empty() {
-        ps.push(env.project.clone());
-        if let Ok(rd) = std::fs::read_dir(root.join(paths::EVAL_PROJECTS)) {
-            ps.extend(rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()));
-        }
-    }
-    let fta = fta_glossary(&root);
-    let r: Vec<(String, usize)> = recurring(&ps).into_iter().filter(|(t, _)| !fta.iter().any(|f| f.term.eq_ignore_ascii_case(t))).collect();
-    let mut text = format!("{} project glossary term(s) recur in 2+ of {} projects and are not in GLOSSARY.md", r.len(), ps.len());
-    for (t, n) in &r {
-        text.push_str(&format!("\n  {t} ({n} projects)"));
-    }
-    Ok(Outcome::info(json!({"recurring": r.iter().map(|(t, n)| json!({"term": t, "projects": n})).collect::<Vec<_>>(), "projects": ps.len()}), text))
 }
 
 const SEED: &str = include_str!("standard_seed.txt");
@@ -455,25 +393,6 @@ mod tests {
         assert!(p.iter().any(|p| p.term == "Spill" && p.msg.contains("`spill_bytes` no longer exists")));
         assert!(p.iter().any(|p| p.msg.contains("`L1` names two things")));
         assert!(p.iter().any(|p| p.msg.contains("defined twice")));
-    }
-
-    #[test]
-    fn slice_is_small_and_learn_lists_recurring() {
-        let d = std::env::temp_dir().join(format!("tfa_gloss_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        let mut g = String::from("# S\n\n## Glossary\n\n");
-        for i in 0..80 {
-            g.push_str(&format!("**Term{i}**: meaning number {i} of the sim module, long enough to fill the slice.\n"));
-        }
-        for p in ["a", "b", "c"] {
-            std::fs::create_dir_all(d.join(p)).unwrap();
-        }
-        std::fs::write(d.join("a/SPEC.md"), &g).unwrap();
-        std::fs::write(d.join("b/SPEC.md"), "## Glossary\n\n**term3**: x.\n**Solo**: y.\n").unwrap();
-        let s = glossary_slice_in(None, Some(&d.join("a")), "worker", "sim");
-        assert!(s.len() <= SLICE_MAX && s.contains("- Term0: meaning number 0"));
-        assert_eq!(recurring(&[d.join("a"), d.join("b"), d.join("c")]), vec![("Term3".to_string(), 2)]);
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

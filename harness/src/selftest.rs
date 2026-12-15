@@ -69,9 +69,8 @@ fn judge_plants() -> Vec<(&'static str, bool, String)> {
     let k = |n: &str, m: f64, b: f64| Kernel { name: n.into(), module: "sim".into(), class: "serial-latency".into(), measured_us: m, bound_us: b, ..Default::default() };
     let i = Input { step_us: 140.0, ideal_us: 10.0, design_us: 15.0, l1_bytes: crate::judge::DEFAULT_L1_BYTES, kernels: vec![k("a", 120.0, 10.0), k("b", 20.0, 19.0)], ..Default::default() };
     let d = decide(&i);
-    let next = d.next();
-    let ok = matches!(d, Decision::Diagnose { .. }) && next.iter().any(|n| n.starts_with("fta-prof run --mode deep")) && next.iter().any(|n| n.starts_with("fta-prof check"));
-    vec![("judge_diagnose_points_to_fta_prof", ok, format!("{} -> {next:?}", d.name()))]
+    let ok = matches!(&d, Decision::Diagnose { kernel, .. } if kernel == "a");
+    vec![("judge_diagnoses_kernel_far_from_bound", ok, format!("{} -> {}", d.name(), d.reason()))]
 }
 
 fn registry_plants() -> Vec<(&'static str, bool, String)> {

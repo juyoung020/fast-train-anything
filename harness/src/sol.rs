@@ -509,9 +509,9 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
         notes.splice(0..0, lc);
         let mut pred = 0.0;
         for k in v["kernels"].as_array_mut().into_iter().flatten() {
-            let name = k["kernel"].as_str().unwrap_or("").to_string();
-            let slot = c.kernels.iter().find(|x| x.name == name).map(|x| x.slot.clone()).filter(|s| !s.is_empty());
-            pred += crate::calib::annotate(k, &ce.name, slot.as_deref());
+            let raw = k["min_time_us"].as_f64().unwrap_or(0.0);
+            k["predicted_us"] = json!(raw);
+            pred += raw;
         }
         let floor_us = id["min_step_s"].as_f64().unwrap_or(0.0) * 1e6;
         if pred > 0.0 && pred < floor_us {
@@ -562,9 +562,6 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
         let mut top = rep.kernels.clone();
         top.sort_by(|a, b| b.min_time_us.total_cmp(&a.min_time_us));
         text += &format!("top: {}\n", top.iter().take(3).map(|k| format!("{} {:.0} us ({})", k.kernel, k.min_time_us, k.bound)).collect::<Vec<_>>().join(", "));
-    }
-    if design_s > 0.0 {
-        text += &crate::calib::sol_line(&v);
     }
     if let Some(b) = base {
         text += &format!("baseline {:.3e} env-steps/s: ideal headroom {:.0}x{}\n", b, max_eps / b,

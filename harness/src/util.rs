@@ -1,6 +1,6 @@
 use serde_json::{json, Value as J};
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -88,10 +88,6 @@ pub fn sha256(data: &[u8]) -> String {
         }
     }
     h.iter().map(|x| format!("{x:08x}")).collect()
-}
-
-pub fn sha256_file(p: &Path) -> Option<String> {
-    fs::read(p).ok().map(|b| sha256(&b))
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -216,73 +212,8 @@ pub fn resolve_prog(p: &str) -> PathBuf {
     which(p).unwrap_or_else(|| PathBuf::from(p))
 }
 
-pub fn run_shell(s: &str, dir: &Path) -> Res<(bool, String)> {
-    let o = command_from(s, dir)?.output().map_err(|e| format!("{s}: {e}"))?;
-    Ok((o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))))
-}
-
-pub fn run_batch(cmd: &str, dir: &Path, inputs: &[J], env: &[(String, String)]) -> Res<Vec<Option<J>>> {
-    let mut out: Vec<Option<J>> = Vec::with_capacity(inputs.len());
-    let mut restarts = 0;
-    while out.len() < inputs.len() {
-        let start = out.len();
-        let mut c = command_from(cmd, dir)?;
-        c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        for (k, v) in env {
-            c.env(k, v);
-        }
-        let mut child = c.spawn().map_err(|e| format!("cannot start `{cmd}`: {e}"))?;
-        let mut stdin = child.stdin.take().unwrap();
-        let payload: String = inputs[start..].iter().map(|v| format!("{v}\n")).collect();
-        let writer = std::thread::spawn(move || {
-            let _ = stdin.write_all(payload.as_bytes());
-        });
-        let stderr = child.stderr.take().unwrap();
-        let errt = std::thread::spawn(move || {
-            let mut s = String::new();
-            let _ = std::io::Read::read_to_string(&mut BufReader::new(stderr), &mut s);
-            s
-        });
-        let rd = BufReader::new(child.stdout.take().unwrap());
-        for line in rd.lines() {
-            let Ok(line) = line else { break };
-            let t = line.trim();
-            if t.is_empty() || !(t.starts_with('{') || t.starts_with('[') || t.starts_with('"') || t == "null" || t.parse::<f64>().is_ok() || t == "true" || t == "false") {
-                continue;
-            }
-            match serde_json::from_str::<J>(t) {
-                Ok(v) => out.push(Some(v)),
-                Err(_) => continue,
-            }
-            if out.len() >= inputs.len() {
-                break;
-            }
-        }
-        let _ = writer.join();
-        let _ = child.wait();
-        let stderr_text = errt.join().unwrap_or_default();
-        if out.len() < inputs.len() {
-            if out.len() == start {
-                out.push(None);
-                restarts += 1;
-                if restarts > 20 && out.iter().all(|o| o.is_none()) {
-                    let tail: String = stderr_text.chars().rev().take(800).collect::<Vec<_>>().into_iter().rev().collect();
-                    return err(format!("`{cmd}` produced no JSON output; stderr tail:\n{tail}"));
-                }
-            } else {
-                out.push(None);
-            }
-        }
-    }
-    Ok(out)
-}
-
 pub fn tfa_dir(project: &Path) -> PathBuf {
     project.join(".tfa")
-}
-
-pub fn unit_dir(project: &Path, unit: &str) -> PathBuf {
-    tfa_dir(project).join("units").join(unit)
 }
 
 pub fn read_json(p: &Path) -> Res<J> {
@@ -300,14 +231,6 @@ pub fn write_json(p: &Path, v: &J) -> Res {
 pub fn read_jsonl(p: &Path) -> Res<Vec<J>> {
     let s = fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
     s.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).map_err(|e| format!("{}: {e}", p.display()))).collect()
-}
-
-pub fn write_jsonl(p: &Path, rows: &[J]) -> Res {
-    if let Some(d) = p.parent() {
-        fs::create_dir_all(d).map_err(|e| e.to_string())?;
-    }
-    let s: String = rows.iter().map(|r| format!("{r}\n")).collect();
-    fs::write(p, s).map_err(|e| format!("{}: {e}", p.display()))
 }
 
 pub fn append_jsonl(p: &Path, row: &J) -> Res {
@@ -403,11 +326,61 @@ pub fn take_lock(p: &Path) -> bool {
     true
 }
 
+const GPU_IDLE_PCT: u32 = 10;
+const GPU_IDLE_READINGS: u32 = 3;
+static GPU_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn gpu_util_pct() -> Option<u32> {
+    let o = Command::new("nvidia-smi").args(["--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    if !o.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.trim().parse::<u32>().ok()).max()
+}
+
+pub fn wait_gpu_idle() -> bool {
+    let limit: f64 = std::env::var("FTA_GPU_IDLE_WAIT_S").ok().and_then(|v| v.parse().ok()).unwrap_or(600.0);
+    if limit <= 0.0 {
+        return true;
+    }
+    let t = std::time::Instant::now();
+    let mut quiet = 0;
+    let mut said = false;
+    loop {
+        let Some(u) = gpu_util_pct() else { return true };
+        quiet = if u <= GPU_IDLE_PCT { quiet + 1 } else { 0 };
+        if quiet >= GPU_IDLE_READINGS {
+            if said { eprintln!("tfa: GPU idle after {:.0} s", t.elapsed().as_secs_f64()); }
+            return true;
+        }
+        if t.elapsed().as_secs_f64() >= limit {
+            eprintln!("tfa: GPU still {u}% busy with other programs after {limit:.0} s; measuring anyway");
+            GPU_BUSY.store(true, std::sync::atomic::Ordering::SeqCst);
+            return false;
+        }
+        if !said && u > GPU_IDLE_PCT {
+            eprintln!("tfa: GPU {u}% busy with other programs; waiting for it to go idle (FTA_GPU_IDLE_WAIT_S={limit:.0})");
+            said = true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+pub fn take_gpu_busy() -> bool {
+    GPU_BUSY.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
 pub fn gpu_lock() -> GpuLock {
-    let Some(p) = std::env::var_os("FTA_GPU_LOCK").filter(|v| !v.is_empty()).map(std::path::PathBuf::from) else { return GpuLock(None) };
     if std::env::var_os("FTA_GPU_LOCK_HELD").is_some() {
         return GpuLock(None);
     }
+    let l = gpu_lock_take();
+    wait_gpu_idle();
+    l
+}
+
+pub fn gpu_lock_take() -> GpuLock {
+    let Some(p) = std::env::var_os("FTA_GPU_LOCK").filter(|v| !v.is_empty()).map(std::path::PathBuf::from) else { return GpuLock(None) };
     if let Some(d) = p.parent() {
         let _ = std::fs::create_dir_all(d);
     }

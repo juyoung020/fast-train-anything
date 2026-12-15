@@ -15,7 +15,7 @@ description: Make any training run (RL, simulation-based learning) dramatically 
 - `native/status.json` shows every L1–L3 case `pass: true` (only `tfa verify` writes it), and
 - `tfa report` wrote `.tfa/REPORT.md` — a few lines: start speed, end speed, the two lower bounds, verify pass. A slowdown is written as a slowdown. It also writes `.tfa/final/report.html`, one self-contained page for the user: start vs end speed, per-kernel `fta-prof diff`, the end flame graph, findings with expected gain, the judge decision per round and each agent's code diff (`tfa report --open` opens it).
 
-L4 (training-outcome equivalence) runs in the background and joins the report when it finishes.
+L4 (training-outcome equivalence) runs before the report, so the report carries its result.
 
 **Contract shape:** `contract-shape.md` — every field with a small 2D particle example. `harness/tests/fixtures/cartpole_ppo/` is FTA's own eval and test fixture.
 
@@ -36,11 +36,11 @@ L4 (training-outcome equivalence) runs in the background and joins the report wh
 | 2 | bounds | `tfa sol` | flow |
 | 3 | design by model | blocking unknowns from `.tfa/baseline/prof/summary.json` and `.tfa/sol.json` (contract `unknowns:`); SPEC.md (glossary, design, claims) + steps, `native/contract.yaml`, `tfa contract check` (incl. units, mutated_by, kernel resources vs device, glossary, open change requests), `tfa spec check`, `tfa sol`: pick each kernel's design from its bound and `predicted_us` | planner — `agents/planner.md` |
 | 4 | generate | `tfa sol`, then `tfa native new --worktrees` — fast structure built in, one file per kernel slot with its design, predicted µs and technique menu, L1 tests, `status.json`, one worktree per module | flow |
-| 5 | fill once, in parallel | one worker per module writes every slot once; the harness builds and checks L1; spec gaps via `tfa spec ask`; a contract that does not fit → `tfa contract request` | workers — `agents/worker.md` |
-| 6 | end check | merge, `cargo build --release` (build errors go to the owning module's repair), `tfa verify`, one `fta-prof` end measurement, per-kernel predicted vs measured recalibrates the cost model | flow |
-| 7 | judge | `tfa judge` decides stop, repair, diagnose, replan, return to planner or fix the cost model (`agents/judge.md`); after the first plan everything but stop goes to the slot repairs; per-kernel predicted vs measured replaces SPEC.md `## Measurements` | flow |
+| 5 | fill once, in parallel | one worker per module writes every slot once; the harness builds and checks L1; spec gaps via `tfa spec ask`; the contract is fixed after the plan | workers — `agents/worker.md` |
+| 6 | end check | merge, `cargo build --release` (build errors go to the owning module's repair), `tfa verify`, one `fta-prof` end measurement | flow |
+| 7 | judge | `tfa judge` decides stop, repair, diagnose, replan or remeasure; after the first plan everything but stop and remeasure goes to the slot repairs; the final report writes per-kernel predicted vs measured into SPEC.md `## Measurements` | flow |
 | 8 | repair | `--max-repairs N` bounds verify-failure rounds, speed rounds run until 3 in a row bring no new best build (`--speed-repairs N` caps them); the harness profiles the named kernels and puts the numbers in each item; each repair runs the verify command in its prompt | repair — `agents/repair.md` |
-| 9 | L4 | `tfa train-eq` (background) | flow |
+| 9 | L4 | `tfa train-eq` (before the report) | flow |
 | 10 | report | `tfa report` | flow |
 
 `tfa go --project <dir>` runs the whole table and launches each role as its own agent with `FTA_ROLE`, `FTA_MODULE` set (`interfaces.md` §6) and its brief.
@@ -54,4 +54,4 @@ L4 (training-outcome equivalence) runs in the background and joins the report wh
 - Hooks hold the hard invariants: reference, truth, tolerances, `status.json`, generated files and `fta-core` change only through the contract and regeneration; the planner is the one role that reads the reference; a worker's or repair's turn ends with code free of comments; a repair's turn ends when its build and L1 pass.
 - Existing native project that cannot be recorded: the program stays the frozen reference; `tfa baseline --entry "<cmd>" --external-oracle "<its own check>"` registers its check as the truth source (run with `FTA_NATIVE_RUN=native/run` at report time). Changing a native reference in place is planned (SPEC.md CR-30, evolve mode).
 - Domain notes (module split, pitfalls): `domains/rl-env.md`, `domains/sim.md`.
-- Planned (SPEC.md CR-25): open design questions in the plan task, closed by `tfa sol` scores.
+
